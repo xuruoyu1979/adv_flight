@@ -124,7 +124,7 @@ struct Game {
             const MapSpec& below = WF_MAPS[n + 1];
             doors[n].x = (float)acrossX(below, here, WORLD_SIZE / 2.0);
             doors[n].y = (float)acrossY(below, here, WORLD_SIZE / 2.0);
-            doors[n].reach = fmaxf(60.0f, (float)((below.span / here.span) * WORLD_SIZE / 2.0) + 30.0f);
+            doors[n].reach = fmaxf(100.0f, (float)((below.span / here.span) * WORLD_SIZE / 2.0) + 50.0f);
             doors[n].label = LEVELS[n + 1].label;
         }
         heard = Heard();
@@ -338,7 +338,8 @@ struct Game {
         bool city = inCity();
         bool fenced = city && shiftWay == 0 && fight.outcome == Outcome::Playing;
         float edge = fminf(fminf(craft.x, craft.y), fminf(WORLD_SIZE - craft.x, WORLD_SIZE - craft.y));
-        if (shiftWay == 0 && level > 0 && !fenced && edge < WF_EDGE) ascend();
+        // Leaving a country/city no longer auto-ascends (it was too easy to drop out
+        // of USA/SF by accident); use Backspace exactly when you want to go up.
 
         float formGoal = city ? 1.0f : 0.0f;
         if (form != formGoal && cover < 0.35f) {
@@ -382,7 +383,7 @@ struct Game {
                 want = clampf(wrapAngle(atan2f(wx, -wy) - craft.yaw) * 2.5f, -turnRate, turnRate);
             }
         } else if (!input.byKeys) {
-            want = turnRate * (0.55f * sinf(time * 0.37f) + 0.35f * sinf(time * 0.83f + 2.0f));
+            want = 0.0f;
             handsOn = false;
         }
         if (fenced && wreck < 0 && edge < WF_EDGE + WF_FENCE) {
@@ -409,7 +410,7 @@ struct Game {
         float vx = sinf(craft.yaw) * speed, vy = -cosf(craft.yaw) * speed;
         craft.x += vx * dt; craft.y += vy * dt;
         if (level > 0) {
-            float room = fenced ? WF_EDGE + 1.0f : 1.0f;
+            float room = fenced ? WF_EDGE + 1.0f : WF_EDGE;
             craft.x = clampf(craft.x, room, WORLD_SIZE - room);
             craft.y = clampf(craft.y, room, WORLD_SIZE - room);
         }
