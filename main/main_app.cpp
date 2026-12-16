@@ -46,7 +46,7 @@ extern "C" void app_main(void) {
 
     bool prevE = false, prevR = false, prevQ = false;
     bool prevSpace = false, prevEnter = false, prevDel = false, prevM = false;
-    bool prevDownArrow = false;
+    bool prevDownArrow = false, prevUpArrow = false, prevF = false;
     int64_t last = esp_timer_get_time();
 
     while(true) {
@@ -70,23 +70,33 @@ extern "C" void app_main(void) {
         game->setKeys(turn, climb, platform_key_down(K_SHIFT));
 
         bool f = platform_key_down(K_F);
+        bool restartNow = game->canRestartNow();
+        if(f && !prevF && restartNow) game->restart();
         game->setTrigger(f);
         bool e = platform_key_down(K_E);
         if(e && !prevE) game->missile();
         bool r = platform_key_down(K_R), q = platform_key_down(K_Q);
         if((r && !prevR) || (q && !prevQ)) game->roll();
         bool sp = platform_key_down(K_SPACE);
-        if(sp && !prevSpace) game->nextView();
+        if(sp && !prevSpace) {
+            if(game->canRestartNow()) game->restart();
+            else game->nextView();
+        }
         bool en = platform_key_down(K_ENTER);
         bool downArrow = platform_key_down(K_DOWN);
-        if(en && !prevEnter) game->descend();
+        if(en && !prevEnter) {
+            if(game->canRestartNow()) game->restart();
+            else game->descend();
+        }
         if(downArrow && game->canDescendNow()) game->descend();
+        bool upArrow = platform_key_down(K_UP);
         bool del = platform_key_down(K_DEL);
-        if(del && !prevDel) game->ascend();
+        bool overInCity = game->cityLevel() && game->fight.outcome != Outcome::Playing;
+        if((del && !prevDel) || (upArrow && !prevUpArrow && overInCity)) game->ascend();
         bool m = platform_key_down(K_M);
         if(m && !prevM) audio_toggle_mute();
         prevE = e; prevR = r; prevQ = q; prevSpace = sp; prevEnter = en; prevDel = del; prevM = m;
-        prevDownArrow = downArrow;
+        prevDownArrow = downArrow; prevUpArrow = upArrow; prevF = f;
 
         float dt = (float)(now - last) / 1e6f;
         last = now;

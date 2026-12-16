@@ -241,9 +241,9 @@ static void drawFight(Framebuffer& fb, Camera& cam, const HudState& hud) {
             pnumber(fb.color.data(), W, H, x + 56, y, fight.best, 5, HC.BEAM_HOT);
             y += 12;
             if (hud.canRestart) {
-                if ((((int)(hud.time * 2.0f)) & 1) == 0) hudBanner(fb, W >> 1, y, "CLICK TO FLY AGAIN", HC.BEAM_HOT);
+                if ((((int)(hud.time * 2.0f)) & 1) == 0) hudBanner(fb, W >> 1, y, "F: RETRY", HC.BEAM_HOT);
             }
-            hudBanner(fb, W >> 1, y + 11, "UP TO LEAVE", HC.INK);
+            hudBanner(fb, W >> 1, y + 11, "UP: LEAVE", HC.INK);
         }
     }
 }
