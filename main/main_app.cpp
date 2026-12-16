@@ -1,4 +1,5 @@
 #include "platform.h"
+#include "audio.h"
 #include "wf/game.h"
 
 #include <esp_log.h>
@@ -23,9 +24,11 @@ static float tiltShape(float v) {
 
 extern "C" void app_main(void) {
     platform_init();
+    wfReserveMip();
     Game* game = new Game();
     game->setAssist(false);
     game->init(0, 0, FB_W, FB_H);
+    audio_init();
     ESP_LOGI(TAG, "ready");
 
     // Gravity baseline in the natural held pose.
@@ -42,7 +45,7 @@ extern "C" void app_main(void) {
     float filtAx = ax0, filtAz = az0;
 
     bool prevE = false, prevR = false, prevQ = false;
-    bool prevSpace = false, prevEnter = false, prevDel = false;
+    bool prevSpace = false, prevEnter = false, prevDel = false, prevM = false;
     int64_t last = esp_timer_get_time();
 
     while(true) {
@@ -77,7 +80,9 @@ extern "C" void app_main(void) {
         if(en && !prevEnter) game->descend();
         bool del = platform_key_down(K_DEL);
         if(del && !prevDel) game->ascend();
-        prevE = e; prevR = r; prevQ = q; prevSpace = sp; prevEnter = en; prevDel = del;
+        bool m = platform_key_down(K_M);
+        if(m && !prevM) audio_toggle_mute();
+        prevE = e; prevR = r; prevQ = q; prevSpace = sp; prevEnter = en; prevDel = del; prevM = m;
 
         float dt = (float)(now - last) / 1e6f;
         last = now;
@@ -89,6 +94,7 @@ extern "C" void app_main(void) {
             dt -= step;
         }
 
+        audio_feed(game->heard, game->boost, game->slow, game->form >= 0.5f, game->fight.threatIn);
         game->render();
         platform_present(game->fb.color.data(), game->fb.width, game->fb.height);
 

@@ -18,6 +18,7 @@ city dogfights, missiles and morphing craft.
 - Space: cycle view (overhead / chase / cockpit)
 - Enter: descend through the level door (Earth -> USA -> San Francisco)
 - Delete / Backspace: ascend to the previous level
+- M: sound off / on
 - RESET: exit (the game is flashed to the `flippe` slot, launched from the Launcher)
 
 ## Build & flash
@@ -49,6 +50,18 @@ overlap the level data; the current build is about 458 KB.
   `uint16` table (128 KB), copied to internal RAM at startup for fast random
   lookups (falls back to mapped flash if allocation fails).
 
+## Sound
+
+Sound is synthesised in code on core 1 and sent to the Cardputer ADV's ES8311
+codec over I2S (BCLK GPIO41, WS GPIO43, DOUT GPIO42; codec on I2C addr 0x18,
+configured with the M5Unified playback sequence, MCLK derived from BCLK).
+It mirrors the original `sound.js`: two-saw engine and wind bed, cannon and
+enemy rounds, hits, hurt, blasts, splashes, missile launch/inbound alarm,
+lock tone, evade, wave/clear/win/lose jingles, morph, roll, reload, empty and
+restart sounds. Press `M` to mute/unmute. The very first port had no audio at
+all (the web version uses Web Audio, which has no firmware counterpart), so
+sound was added afterwards.
+
 ## Performance notes
 
 - CPU at 240 MHz to hold the 60 fps frame cap. For lower power, change
@@ -64,7 +77,9 @@ overlap the level data; the current build is about 458 KB.
   is under 1% of pixels in host comparisons).
 - Compact framebuffer: int16 fixed-point depth buffer and bit-packed sprite
   mask (saves ~23 KB RAM); model cells use int8 coordinates and skip fully
-  enclosed interior cells.
+  enclosed interior cells. Cockpit glass/dashboard layers are compressed to
+  an 8-bit palette after painting (saves ~32 KB RAM), leaving room for the
+  128 KB RAM mipmap and the audio task while still keeping ~46 KB heap free.
 - Measured on device (with profiling build): overhead view 63-65 fps, chase /
   cockpit 58-64 fps, busy city dogfights ~58-62 fps, occasional dips to ~56 fps
   during level-shift morphing frames.

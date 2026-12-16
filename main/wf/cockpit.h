@@ -76,7 +76,9 @@ struct Gauges {
 struct CkRun { uint16_t y, x0, x1; };
 struct CkLayer {
     int width = 0, height = 0;
-    std::vector<uint32_t> color;
+    std::vector<uint32_t> color;    // paint-time buffer, released after compression
+    std::vector<uint8_t> color8;    // palette index per pixel
+    std::vector<uint32_t> palette;
     std::vector<CkRun> runs;
     void buildRuns() {
         runs.clear();
@@ -91,6 +93,28 @@ struct CkLayer {
                 runs.push_back({(uint16_t)y, (uint16_t)x0, (uint16_t)x});
             }
         }
+        compress();
+    }
+    void compress() {
+        size_t n = (size_t)width * height;
+        color8.resize(n);
+        palette.clear();
+        palette.push_back(0);
+        for (size_t i = 0; i < n; ++i) {
+            uint32_t c = color[i];
+            if (c == 0) { color8[i] = 0; continue; }
+            int idx = -1;
+            for (size_t p = 1; p < palette.size(); ++p)
+                if (palette[p] == c) { idx = (int)p; break; }
+            if (idx < 0) {
+                idx = (int)palette.size();
+                if (idx < 256) palette.push_back(c);
+                else idx = 255; // unreachable for the cockpit palette
+            }
+            color8[i] = (uint8_t)idx;
+        }
+        std::vector<uint32_t>().swap(color);
+        std::vector<CkRun>(runs).swap(runs);
     }
 };
 
@@ -267,17 +291,20 @@ static CkLayer ckPaintBow(const CkPlan& p) {
 
 static void ckStamp(Framebuffer& fb, const CkLayer& layer, int left, int top) {
     int fw = fb.width, fh = fb.height;
+    const uint32_t* pal = layer.palette.data();
     for (const CkRun& r : layer.runs) {
         int y = top + r.y;
         if (y < 0 || y >= fh) continue;
         int x0 = left + r.x0;
         int x1 = left + r.x1;
         if (x1 <= 0 || x0 >= fw) continue;
-        if (x0 < 0) x0 = 0;
+        int skip = 0;
+        if (x0 < 0) { skip = -x0; x0 = 0; }
         if (x1 > fw) x1 = fw;
-        memcpy(fb.color.data() + (size_t)y * fw + x0,
-               layer.color.data() + (size_t)r.y * layer.width + (r.x0 + (x0 - (left + r.x0))),
-               (size_t)(x1 - x0) * sizeof(uint32_t));
+        const uint8_t* src = layer.color8.data() + (size_t)r.y * layer.width + r.x0 + skip;
+        uint32_t* dst = fb.color.data() + (size_t)y * fw + x0;
+        int n = x1 - x0;
+        for (int i = 0; i < n; ++i) dst[i] = pal[src[i]];
     }
 }
 

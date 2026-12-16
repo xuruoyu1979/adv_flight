@@ -235,9 +235,14 @@ static const uint16_t* wfMipCells = nullptr;
 static const World* wfMipLoaded = nullptr;
 static constexpr size_t WF_MIP_RAM_BYTES = WF_MIPCELLS_BYTES;
 
+// Reserve the mip RAM early at startup, before the heap gets fragmented.
+static inline void wfReserveMip() {
+    if (!wfMipRam) wfMipRam = (uint16_t*)malloc(WF_MIP_RAM_BYTES);
+}
+
 static void prepareMip(const World& world) {
     if (wfMipLoaded == &world) return;
-    if (!wfMipRam) wfMipRam = (uint16_t*)malloc(WF_MIP_RAM_BYTES);
+    wfReserveMip();
     if (wfMipRam) {
         memcpy(wfMipRam, world.mipCells, WF_MIPCELLS_BYTES);
         wfMipCells = wfMipRam;
@@ -296,8 +301,6 @@ static bool drawWorldPersp(Framebuffer& fb, const Camera& cam, const World& worl
     for (int i = 0; i < W; ++i) skyline[i] = H;
     static int rowsBufA[TOP_Z + 2];
     static int rowsBufB[TOP_Z + 2];
-
-    const Palette& pal = world.palette;
 
     float baseX = cam.x - (float)fastFloor(cam.x / WORLD_SIZE) * WORLD_SIZE + WORLD_SIZE * 4.0f;
     float baseY = cam.y - (float)fastFloor(cam.y / WORLD_SIZE) * WORLD_SIZE + WORLD_SIZE * 4.0f;
