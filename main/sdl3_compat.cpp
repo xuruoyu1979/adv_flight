@@ -1,0 +1,100 @@
+// Minimal software SDL3 compatibility layer for adv_kys on Cardputer ADV.
+#include "sdl3_internal.h"
+#include "platform.h"
+
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <cstdlib>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#ifdef ESP_PLATFORM
+#include <esp_timer.h>
+#include <esp_heap_caps.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#endif
+
+KyWindow g_window;
+KyRenderer g_renderer;
+uint16_t g_backbuf[PANEL_W * PANEL_H];
+float g_scale = PANEL_W / 1280.0f;
+char g_error[256] = "";
+static uint64_t g_start_us = 0;
+
+void set_error(const char* msg) { std::snprintf(g_error, sizeof(g_error), "%s", msg ? msg : ""); }
+
+uint16_t rgb565(int r, int g, int b)
+{
+    if (r < 0) r = 0; if (r > 255) r = 255;
+    if (g < 0) g = 0; if (g > 255) g = 255;
+    if (b < 0) b = 0; if (b > 255) b = 255;
+    return (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+}
+void unpack565(uint16_t c, int& r, int& g, int& b)
+{
+    r = ((c >> 11) & 31) * 255 / 31;
+    g = ((c >> 5) & 63) * 255 / 63;
+    b = (c & 31) * 255 / 31;
+}
+
+static uint64_t now_us()
+{
+#ifdef ESP_PLATFORM
+    return (uint64_t)esp_timer_get_time();
+#else
+    return (uint64_t)(SDL_GetPerformanceCounter() * 1000000ull / SDL_GetPerformanceFrequency());
+#endif
+}
+
+bool SDL_Init(SDL_InitFlags flags) { (void)flags; if (!g_start_us) g_start_us = now_us(); return true; }
+void SDL_Quit(void) {}
+Uint64 SDL_GetTicks(void) { return (now_us() - g_start_us) / 1000ull; }
+double kys_ticks_ms(void) { return (double)(now_us() - g_start_us) / 1000.0; }
+void kys_delay_ms(double ms)
+{
+    if (ms < 0) return;
+    if (ms < 1) ms = 1;
+#ifdef ESP_PLATFORM
+    vTaskDelay((uint32_t)(ms + 0.5) / portTICK_PERIOD_MS + 1);
+#endif
+}
+Uint64 SDL_GetTicksNS(void) { return now_us() - g_start_us; }
+void SDL_Delay(Uint32 ms)
+{
+#ifdef ESP_PLATFORM
+    vTaskDelay((ms + 1) / portTICK_PERIOD_MS);
+#else
+    (void)ms;
+#endif
+}
+
+void SDL_Log(const char* fmt, ...)
+{
+    va_list ap; va_start(ap, fmt);
+    std::vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    std::fputc('\n', stderr);
+}
+const char* SDL_GetError(void) { return g_error; }
+bool SDL_ClearError(void) { g_error[0] = 0; return true; }
+bool SDL_SetError(const char* fmt, ...)
+{
+    va_list ap; va_start(ap, fmt);
+    std::vsnprintf(g_error, sizeof(g_error), fmt, ap);
+    va_end(ap);
+    return false;
+}
+
+bool SDL_SetHint(const char* name, const char* value) { (void)name; (void)value; return true; }
+bool SDL_SetEnvironmentVariable(SDL_Environment* env, const char* name, const char* value, bool overwrite)
+{ (void)env; (void)name; (void)value; (void)overwrite; return true; }
+int SDL_setenv_unsafe(const char* name, const char* value, int overwrite) { (void)name; (void)value; (void)overwrite; return 0; }
+SDL_Environment* SDL_GetEnvironment(void) { return nullptr; }
+const char* SDL_GetAndroidExternalStoragePath(void) { return "/sdcard/kys"; }
+bool SDL_CreateDirectory(const char* path) { return true; }
+void* SDL_malloc(size_t n) { return std::malloc(n); }
+void SDL_free(void* p) { std::free(p); }

@@ -1,0 +1,253 @@
+// Cardputer ADV platform drivers for adv_kys: ST7789 240x135 LCD, TCA8418
+// keyboard (I2C), SD card over SDSPI mounted with VFS+FATFS at /sdcard.
+#include "platform.h"
+
+#include <driver/gpio.h>
+#include <driver/i2c.h>
+#include <driver/spi_master.h>
+#include <driver/sdspi_host.h>
+#include <esp_heap_caps.h>
+#include <esp_lcd_panel_io.h>
+#include <esp_lcd_panel_ops.h>
+#include <esp_lcd_panel_vendor.h>
+#include <esp_log.h>
+#include <esp_vfs_fat.h>
+#include <esp_system.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <freertos/task.h>
+#include <sdmmc_cmd.h>
+#include <string.h>
+
+#define TAG "KYSPlatform"
+
+#define LCD_H_RES 240
+#define LCD_V_RES 135
+#define PIN_LCD_MOSI 35
+#define PIN_LCD_SCLK 36
+#define PIN_LCD_CS   37
+#define PIN_LCD_DC   34
+#define PIN_LCD_RST  33
+#define PIN_LCD_BL   38
+#define PIN_SD_CS    12
+#define PIN_SD_SCK   40
+#define PIN_SD_MISO  39
+#define PIN_SD_MOSI  14
+#define PIN_SD_PWR   5
+
+#define PIN_KB_SDA 8
+#define PIN_KB_SCL 9
+#define KB_ADDR    0x34
+#define KB_I2C_PORT I2C_NUM_0
+#define KB_I2C_HZ  400000
+
+static esp_lcd_panel_handle_t panel;
+static esp_lcd_panel_io_handle_t panel_io;
+static SemaphoreHandle_t flush_done;
+static uint16_t* panel_buf;
+static bool flush_pending;
+
+static bool flush_done_cb(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t* e,
+                          void* ctx) {
+    (void)io; (void)e; (void)ctx;
+    BaseType_t hp = pdFALSE;
+    if (flush_done) xSemaphoreGiveFromISR(flush_done, &hp);
+    return hp == pdTRUE;
+}
+
+static void display_init(void) {
+    gpio_set_direction(PIN_SD_CS, GPIO_MODE_OUTPUT);
+    gpio_set_level(PIN_SD_CS, 1);
+
+    spi_bus_config_t bus = {
+        .mosi_io_num = PIN_LCD_MOSI,
+        .miso_io_num = -1,
+        .sclk_io_num = PIN_LCD_SCLK,
+        .quadwp_io_num = -1,
+        .quadhd_io_num = -1,
+        .max_transfer_sz = LCD_H_RES * LCD_V_RES * sizeof(uint16_t),
+    };
+    ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO));
+
+    esp_lcd_panel_io_spi_config_t io_cfg = {
+        .dc_gpio_num = PIN_LCD_DC,
+        .cs_gpio_num = PIN_LCD_CS,
+        .pclk_hz = 80 * 1000 * 1000,
+        .lcd_cmd_bits = 8,
+        .lcd_param_bits = 8,
+        .spi_mode = 0,
+        .trans_queue_depth = 8,
+        .on_color_trans_done = flush_done_cb,
+        .user_ctx = NULL,
+    };
+    ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi(SPI2_HOST, &io_cfg, &panel_io));
+
+    esp_lcd_panel_dev_config_t dev = {
+        .reset_gpio_num = PIN_LCD_RST,
+        .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
+        .bits_per_pixel = 16,
+    };
+    ESP_ERROR_CHECK(esp_lcd_new_panel_st7789(panel_io, &dev, &panel));
+    ESP_ERROR_CHECK(esp_lcd_panel_reset(panel));
+    ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
+    ESP_ERROR_CHECK(esp_lcd_panel_invert_color(panel, true));
+    ESP_ERROR_CHECK(esp_lcd_panel_swap_xy(panel, true));
+    ESP_ERROR_CHECK(esp_lcd_panel_mirror(panel, true, false));
+    ESP_ERROR_CHECK(esp_lcd_panel_set_gap(panel, 40, 53));
+    const uint8_t colmod = 0x55;
+    ESP_ERROR_CHECK(esp_lcd_panel_io_tx_param(panel_io, 0x3A, &colmod, 1));
+    ESP_ERROR_CHECK(esp_lcd_panel_io_tx_param(panel_io, 0x13, NULL, 0));
+    ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel, true));
+
+    gpio_set_direction(PIN_LCD_BL, GPIO_MODE_OUTPUT);
+    gpio_set_level(PIN_LCD_BL, 1);
+    flush_done = xSemaphoreCreateBinary();
+    panel_buf = heap_caps_malloc(LCD_H_RES * LCD_V_RES * sizeof(uint16_t), MALLOC_CAP_DMA);
+    if (!panel_buf) ESP_LOGE(TAG, "no panel buffer");
+}
+
+static bool kb_write(uint8_t reg, uint8_t val) {
+    i2c_cmd_handle_t cmd = i2c_cmd_link_create();
+    i2c_master_start(cmd);
+    i2c_master_write_byte(cmd, (KB_ADDR << 1) | I2C_MASTER_WRITE, true);
+    i2c_master_write_byte(cmd, reg, true);
+    i2c_master_write_byte(cmd, val, true);
+    i2c_master_stop(cmd);
+    esp_err_t err = i2c_master_cmd_begin(KB_I2C_PORT, cmd, pdMS_TO_TICKS(20));
+    i2c_cmd_link_delete(cmd);
+    return err == ESP_OK;
+}
+
+static bool kb_read(uint8_t reg, uint8_t* val) {
+    i2c_cmd_handle_t cmd = i2c_cmd_link_create();
+    i2c_master_start(cmd);
+    i2c_master_write_byte(cmd, (KB_ADDR << 1) | I2C_MASTER_WRITE, true);
+    i2c_master_write_byte(cmd, reg, true);
+    i2c_master_start(cmd);
+    i2c_master_write_byte(cmd, (KB_ADDR << 1) | I2C_MASTER_READ, true);
+    i2c_master_read_byte(cmd, val, I2C_MASTER_NACK);
+    i2c_master_stop(cmd);
+    esp_err_t err = i2c_master_cmd_begin(KB_I2C_PORT, cmd, pdMS_TO_TICKS(20));
+    i2c_cmd_link_delete(cmd);
+    return err == ESP_OK;
+}
+
+static void keyboard_init(void) {
+    i2c_config_t conf = {
+        .mode = I2C_MODE_MASTER,
+        .sda_io_num = PIN_KB_SDA,
+        .scl_io_num = PIN_KB_SCL,
+        .sda_pullup_en = GPIO_PULLUP_ENABLE,
+        .scl_pullup_en = GPIO_PULLUP_ENABLE,
+        .master.clk_speed = KB_I2C_HZ,
+    };
+    ESP_ERROR_CHECK(i2c_param_config(KB_I2C_PORT, &conf));
+    ESP_ERROR_CHECK(i2c_driver_install(KB_I2C_PORT, conf.mode, 0, 0, 0));
+    kb_write(0x1D, 0xFF);
+    kb_write(0x1E, 0xFF);
+    kb_write(0x1F, 0x03);
+    kb_write(0x29, 0x00);
+    kb_write(0x2A, 0x00);
+    kb_write(0x2B, 0x00);
+    kb_write(0x01, 0x05);
+    kb_write(0x02, 0x01);
+    ESP_LOGI(TAG, "TCA8418 keyboard initialised");
+}
+
+static bool keys[128];
+
+void platform_keyboard_poll(void) {
+    uint8_t count = 0;
+    if (!kb_read(0x03, &count)) return;
+    count &= 0x0F;
+    for (int i = 0; i < count; i++) {
+        uint8_t raw = 0;
+        if (!kb_read(0x04, &raw)) break;
+        if (raw == 0) break;
+        bool pressed = (raw & 0x80) != 0;
+        uint8_t id = raw & 0x7F;
+        if (id < 128) keys[id] = pressed;
+    }
+}
+
+bool platform_key_down(uint8_t key_id) {
+    return key_id < 128 && keys[key_id];
+}
+
+void platform_init(void) {
+    esp_log_level_set("*", ESP_LOG_WARN);
+    esp_log_level_set("KYSPlatform", ESP_LOG_INFO);
+    display_init();
+    keyboard_init();
+}
+
+// Present a 240x135 framebuffer of RGB565 pixels to the panel (expanding 1px rows to 2px).
+void platform_present(const uint16_t* color565, int w, int h) {
+    if (!panel_buf) return;
+    if (flush_pending) {
+        xSemaphoreTake(flush_done, pdMS_TO_TICKS(100));
+        flush_pending = false;
+    }
+    for (int sy = 0; sy < h && sy < LCD_V_RES; sy++) {
+        const uint16_t* src = color565 + (size_t)sy * w;
+        uint16_t* d0 = &panel_buf[(size_t)sy * LCD_H_RES];
+        for (int x = 0; x < w && x < LCD_H_RES; x++) {
+            uint16_t v = (uint16_t)((src[x] >> 8) | (src[x] << 8));
+            d0[x] = v;
+        }
+    }
+    xSemaphoreTake(flush_done, 0);
+    esp_lcd_panel_draw_bitmap(panel, 0, 0, LCD_H_RES, LCD_V_RES, panel_buf);
+    flush_pending = true;
+}
+
+uint32_t platform_free_heap(void) {
+    return (uint32_t)esp_get_free_heap_size();
+}
+uint32_t platform_largest_free(void) {
+    return (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+}
+
+// --- SD card (SDSPI + VFS FATFS at /sdcard) ---
+static sdmmc_card_t* sd_card = NULL;
+
+bool platform_sd_mount(void) {
+    if (sd_card) return true;
+    gpio_config_t io = { .pin_bit_mask = 1ULL << PIN_SD_PWR, .mode = GPIO_MODE_OUTPUT };
+    gpio_config(&io);
+    gpio_set_level(PIN_SD_PWR, 1);
+    vTaskDelay(pdMS_TO_TICKS(30));
+
+    sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+    host.slot = SPI3_HOST;
+    host.max_freq_khz = 10000;
+    spi_bus_config_t bus = {
+        .mosi_io_num = PIN_SD_MOSI,
+        .miso_io_num = PIN_SD_MISO,
+        .sclk_io_num = PIN_SD_SCK,
+        .quadwp_io_num = -1,
+        .quadhd_io_num = -1,
+        .max_transfer_sz = 8192,
+    };
+    esp_err_t err = spi_bus_initialize(host.slot, &bus, SPI_DMA_CH_AUTO);
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        ESP_LOGE(TAG, "spi bus: %s", esp_err_to_name(err));
+        return false;
+    }
+    sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
+    slot.gpio_cs = PIN_SD_CS;
+    slot.host_id = host.slot;
+    esp_vfs_fat_sdmmc_mount_config_t cfg = {
+        .format_if_mount_failed = false,
+        .max_files = 4,
+        .allocation_unit_size = 16 * 1024,
+    };
+    err = esp_vfs_fat_sdspi_mount("/sdcard", &host, &slot, &cfg, &sd_card);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "SD mount failed: %s", esp_err_to_name(err));
+        sd_card = NULL;
+        return false;
+    }
+    ESP_LOGI(TAG, "SD mounted at /sdcard");
+    return true;
+}
