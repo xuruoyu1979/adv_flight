@@ -30,9 +30,12 @@ world (seed 7), plus 4x/8x mipmaps used for distant terrain.
 
 ## Performance notes
 
-- CPU kept at 160 MHz (saved power preference).
-- Render resolution 120x68 RGB888, scaled 2x to 240x135 RGB565 panel; SPI 80 MHz,
-  68-row stripes (~9 ms flush).
+- CPU at 240 MHz for the 60 fps cap. For lower power, change
+  `CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ` in `sdkconfig.defaults` back to 160 (about 50 fps
+  with the other optimizations; remember to delete `sdkconfig` before rebuilding).
+- Render resolution 120x68 RGB888, scaled 2x to 240x135 RGB565 panel; SPI 80 MHz.
+  The whole frame is converted into a 240x135 DMA buffer and sent asynchronously,
+  so the SPI transfer overlaps the next frame's rendering.
 - Terrain raycaster runs split across both ESP32-S3 cores (per-core static state in
   `terrain_core.inc`), with a 4x mipmap in shared RAM and an 8x mipmap fallback for
   banked cockpit frames.

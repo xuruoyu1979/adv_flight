@@ -3,3 +3,4 @@ idf_component_register(
     INCLUDE_DIRS "."
     EMBED_FILES "world.bin"
 )
+target_compile_options(${COMPONENT_LIB} PRIVATE -O3)

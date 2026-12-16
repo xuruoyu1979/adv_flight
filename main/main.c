@@ -59,7 +59,7 @@ static void display_init(void) {
         .sclk_io_num = PIN_LCD_SCLK,
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
-        .max_transfer_sz = LCD_H_RES * 68 * sizeof(uint16_t),
+        .max_transfer_sz = LCD_H_RES * LCD_V_RES * sizeof(uint16_t),
     };
     ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO));
 
@@ -70,7 +70,7 @@ static void display_init(void) {
         .lcd_cmd_bits = 8,
         .lcd_param_bits = 8,
         .spi_mode = 0,
-        .trans_queue_depth = 1,
+        .trans_queue_depth = 8,
         .on_color_trans_done = flush_done_cb,
         .user_ctx = NULL,
     };
@@ -177,7 +177,8 @@ static bool key_down(uint8_t key_id) {
 }
 
 // ---- frame flush: 120x68 RGB888 -> 240x136 RGB565 (2x), panel shows rows 0..134
-static uint16_t* stripe_buf;
+static uint16_t* panel_buf;
+static bool flush_pending;
 
 static inline uint16_t pack_rgb565_swap(uint32_t c) {
     uint32_t r = c & 0xFF, g = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
@@ -185,31 +186,31 @@ static inline uint16_t pack_rgb565_swap(uint32_t c) {
     return (uint16_t)((v << 8) | (v >> 8));
 }
 
+// Expand the 120x68 framebuffer into the full 240x135 panel buffer. The SPI
+// transfer then runs asynchronously while the next frame is being rendered.
 static void flush_frame(const Fb* fb) {
-    const int STRIPE = 68; // panel rows per transfer
-    uint16_t row_tmp[FB_W * 2];
-    for(int y0 = 0; y0 < LCD_V_RES; y0 += STRIPE) {
-        int rows = LCD_V_RES - y0;
-        if(rows > STRIPE) rows = STRIPE;
-        int last_sy = -1;
-        for(int r = 0; r < rows; r++) {
-            int sy = (y0 + r) >> 1;
-            if(sy >= fb->height) sy = fb->height - 1;
-            if(sy != last_sy) {
-                const uint32_t* src = &fb->color[sy * fb->width];
-                for(int x = 0; x < fb->width; x++) {
-                    uint16_t v = pack_rgb565_swap(src[x]);
-                    row_tmp[x * 2] = v;
-                    row_tmp[x * 2 + 1] = v;
-                }
-                last_sy = sy;
-            }
-            memcpy(&stripe_buf[r * LCD_H_RES], row_tmp, sizeof(row_tmp));
-        }
-        xSemaphoreTake(flush_done, 0);
-        esp_lcd_panel_draw_bitmap(panel, 0, y0, LCD_H_RES, y0 + rows, stripe_buf);
+    if(flush_pending) {
         xSemaphoreTake(flush_done, pdMS_TO_TICKS(100));
+        flush_pending = false;
     }
+    for(int sy = 0; sy < fb->height; sy++) {
+        const uint32_t* src = &fb->color[sy * fb->width];
+        int y0 = sy * 2;
+        uint64_t* d0 = (uint64_t*)&panel_buf[y0 * LCD_H_RES];
+        uint64_t* d1 = (y0 + 1 < LCD_V_RES)
+                           ? (uint64_t*)&panel_buf[(y0 + 1) * LCD_H_RES]
+                           : NULL;
+        for(int x = 0; x < fb->width; x += 2) {
+            uint64_t v0 = pack_rgb565_swap(src[x]);
+            uint64_t v1 = pack_rgb565_swap(src[x + 1]);
+            uint64_t q = v0 | (v0 << 16) | (v1 << 32) | (v1 << 48);
+            d0[x >> 1] = q;
+            if(d1) d1[x >> 1] = q;
+        }
+    }
+    xSemaphoreTake(flush_done, 0);
+    esp_lcd_panel_draw_bitmap(panel, 0, 0, LCD_H_RES, LCD_V_RES, panel_buf);
+    flush_pending = true;
 }
 
 void app_main(void) {
@@ -245,9 +246,9 @@ void app_main(void) {
         }
         ESP_LOGI(TAG, "imu baseline %.3f %.3f %.3f g", ax0, ay0, az0);
     }
-    stripe_buf = heap_caps_malloc(LCD_H_RES * 68 * sizeof(uint16_t), MALLOC_CAP_DMA);
-    if(!stripe_buf) {
-        ESP_LOGE(TAG, "no stripe buffer");
+    panel_buf = heap_caps_malloc(LCD_H_RES * LCD_V_RES * sizeof(uint16_t), MALLOC_CAP_DMA);
+    if(!panel_buf) {
+        ESP_LOGE(TAG, "no panel buffer");
         return;
     }
 

@@ -155,6 +155,8 @@ void draw_stack(Fb* fb, const Cam* cam, const Model* model, const Pose* pose, fl
     }
 
     int minX = W, minY = H, maxX = -1, maxY = -1;
+    const bool ortho = persp < 1e-6f;
+    const float orthoSize = zoom * inv_k0;
     for(int n = 0; n < layers; n++) {
         const StackLayer* layer = &model->layers[order[n]];
         int count = layer->count;
@@ -167,9 +169,18 @@ void draw_stack(Fb* fb, const Cam* cam, const Model* model, const Pose* pose, fl
             float a = (float)layer->a[v];
             float b = (float)layer->b[v];
             float D = bD + a * rD + b * fD;
-            float den = 1 + persp * D;
-            if(den < 0.2f) continue;
-            float k = zoom * fast_recip(den);
+            float k, inv, size;
+            if(ortho) {
+                k = zoom;
+                inv = inv_den0;
+                size = orthoSize;
+            } else {
+                float den = 1 + persp * D;
+                if(den < 0.2f) continue;
+                k = zoom * fast_recip(den);
+                inv = den * inv_den0;
+                size = k * inv_k0;
+            }
             float sx = cx + k * (bA + a * rA + b * fA);
             float sy = cy - k * (bZ + a * rZ + b * fZ + tilt * D);
             uint32_t col = model->colors[layer->c[v]];
@@ -188,8 +199,6 @@ void draw_stack(Fb* fb, const Cam* cam, const Model* model, const Pose* pose, fl
                 if(py > maxY) maxY = py;
             }
             if(edgeOn) continue;
-            float size = k * inv_k0;
-            float inv = den * inv_den0;
             int x0 = js_ceil(sx - halfX * size);
             int x1 = js_floor(sx + halfX * size);
             int y0 = js_ceil(sy - halfY * size);
@@ -239,8 +248,14 @@ void draw_stack(Fb* fb, const Cam* cam, const Model* model, const Pose* pose, fl
         for(int y = minY - 1; y <= maxY + 1; y++) {
             int from = y * W + minX - 1;
             int to = y * W + maxX + 2;
-            for(int i = from; i < to; i++) {
-                if(i >= 0 && i < W * H) mask_clr(mask, i);
+            if(to <= from) continue;
+            int b0 = from >> 3, b1 = (to - 1) >> 3;
+            if(b0 == b1) {
+                mask[b0] &= (uint8_t)~(((1u << (to - from)) - 1u) << (from & 7));
+            } else {
+                mask[b0] &= (uint8_t)~(0xFFu << (from & 7));
+                if(b1 > b0 + 1) memset(&mask[b0 + 1], 0, b1 - b0 - 1);
+                mask[b1] &= (uint8_t)~(0xFFu >> (7 - ((to - 1) & 7)));
             }
         }
     }

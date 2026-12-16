@@ -132,7 +132,11 @@ void model_init(Model* m) {
         int count = 0;
         for(int k = 0; k < CRAFT_L; k++) {
             for(int i = 0; i < CRAFT_W; i++) {
-                if(sg[gidx(i, k, z)]) count++;
+                if(!sg[gidx(i, k, z)]) continue;
+                bool interior = gfilled(craft_grid, i+1,k,z) && gfilled(craft_grid, i-1,k,z) &&
+                    gfilled(craft_grid, i,k+1,z) && gfilled(craft_grid, i,k-1,z) &&
+                    gfilled(craft_grid, i,k,z+1) && gfilled(craft_grid, i,k,z-1);
+                if(!interior) count++;
             }
         }
         StackLayer* layer = &m->layers[z];
@@ -145,6 +149,9 @@ void model_init(Model* m) {
             for(int i = 0; i < CRAFT_W; i++) {
                 uint8_t v = sg[gidx(i, k, z)];
                 if(!v) continue;
+                if(gfilled(craft_grid, i+1,k,z) && gfilled(craft_grid, i-1,k,z) &&
+                   gfilled(craft_grid, i,k+1,z) && gfilled(craft_grid, i,k-1,z) &&
+                   gfilled(craft_grid, i,k,z+1) && gfilled(craft_grid, i,k,z-1)) continue;
                 layer->a[n] = (int8_t)(i - (int)mid);
                 layer->b[n] = (int8_t)(pivotK - k);
                 layer->c[n] = v;

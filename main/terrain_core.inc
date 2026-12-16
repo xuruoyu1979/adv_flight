@@ -111,7 +111,12 @@ static void DRAW_FN(Fb* fb, const Cam* cam, const World* world, float time,
     float den = 1 + persp * d;
     float k = zoom * fast_recip(den);
     float sea = cy - k * (tilt * d - alt) + 1e-5f;
-    for(int z = 0; z <= TOP_Z; z++) rowsNow[z] = ifloor(sea - k * z);
+    if(k == 1.0f) {
+        int base = ifloor(sea);
+        for(int z = 0; z <= TOP_Z; z++) rowsNow[z] = base - z;
+    } else {
+        for(int z = 0; z <= TOP_Z; z++) rowsNow[z] = ifloor(sea - k * z);
+    }
     float climb = zoom * (tilt + persp * alt);
     float inv_climb = fast_recip(climb);
     float inv_zoom = fast_recip(zoom);
@@ -126,9 +131,17 @@ static void DRAW_FN(Fb* fb, const Cam* cam, const World* world, float time,
         den = 1 + persp * d;
         k = zoom * fast_recip(den);
         sea = cy - k * (tilt * d - alt) + 1e-5f;
-        for(int z = 0; z <= TOP_Z; z++) {
-            rowsPrev[z] = rowsNow[z];
-            rowsNow[z] = ifloor(sea - k * z);
+        if(k == 1.0f) {
+            int base = ifloor(sea);
+            for(int z = 0; z <= TOP_Z; z++) {
+                rowsPrev[z] = rowsNow[z];
+                rowsNow[z] = base - z;
+            }
+        } else {
+            for(int z = 0; z <= TOP_Z; z++) {
+                rowsPrev[z] = rowsNow[z];
+                rowsNow[z] = ifloor(sea - k * z);
+            }
         }
         float stepX = cs * den * inv_zoom;
         float stepY = sn * den * inv_zoom;
@@ -312,9 +325,7 @@ static void DRAW_FN(Fb* fb, const Cam* cam, const World* world, float time,
                 bool shaded = false;
                 int overx = gx + shadowDx[h];
                 int overy = gy + shadowDy[h];
-                uint8_t over =
-                    world_cloud_any(world, overx, overy) ? world_cloud(world, overx, overy) : 0;
-                if(over > 1)
+                if(world_cloud_any(world, overx, overy))
                     shaded = true;
                 else if(caster && gx >= castMinGx[h] && gx <= castMaxGx[h] &&
                         gy >= castMinGy[h] && gy <= castMaxGy[h]) {
