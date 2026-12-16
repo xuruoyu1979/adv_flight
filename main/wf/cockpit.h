@@ -417,7 +417,7 @@ static void ckDrawMap(Framebuffer& fb, int x0, int y0, int w, int h, const World
         for (int i = 0; i < w; ++i, wx += stepXx, wy += stepXy) {
             int x = x0 + i;
             if (x < 0 || x >= W) continue;
-            int mat = (cellAt(world, fastFloor(wx), fastFloor(wy)) >> 6) & 31;
+            int mat = (cellMipAt(world, fastFloor(wx), fastFloor(wy)) >> 6) & 31;
             dst[i] = tones[CK.MAP_TONE[mat]];
         }
     }

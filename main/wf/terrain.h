@@ -242,18 +242,19 @@ static inline void wfReserveMip() {
 
 static void prepareMip(const World& world) {
     if (wfMipLoaded == &world) return;
-    wfReserveMip();
     if (wfMipRam) {
-        memcpy(wfMipRam, world.mipCells, WF_MIPCELLS_BYTES);
-        wfMipCells = wfMipRam;
-    } else {
-        wfMipCells = world.mipCells; // fallback: read mapped flash directly
+        if (!loadLevelMip(world, wfMipRam)) {
+            memset(wfMipRam, 0, WF_MIPCELLS_BYTES);
+        } else {
+            wfMipCells = wfMipRam;
+        }
     }
     wfMipLoaded = &world;
 }
 
 static inline uint16_t cellMipAt(const World& w, int x, int y) {
     (void)w;
+    if (!wfMipCells) return 0;
     uint32_t ux = ((uint32_t)x & WORLD_MASK) >> 2;
     uint32_t uy = ((uint32_t)y & WORLD_MASK) >> 2;
     return wfMipCells[(uy << 8) | ux];

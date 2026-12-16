@@ -106,6 +106,8 @@ struct Game {
     }
 
     void init(int startLevel = 0, int startView = 0, int width = 200, int height = 120) {
+        // Allocate the large framebuffer first, while the heap is still one big block.
+        fb.resize(width, height);
         initWorlds();
         rocket = buildCraft();
         plane = buildPlane();
@@ -157,7 +159,6 @@ struct Game {
         form = LEVELS[level].city ? 1.0f : 0.0f;
         slow = 0; rollRest = 0; wreck = -1; gone = false; wakeDue = 0; smokeDue = 0;
         trailHead = 0; trailCount = 0; trailX = craft.x; trailY = craft.y;
-        fb.resize(width, height);
         cockpit.resize(width, height);
         if (inCity()) fight.begin(craft, *world);
         frameCamera(0, 0, 0);

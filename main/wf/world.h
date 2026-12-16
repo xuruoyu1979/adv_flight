@@ -4,6 +4,7 @@
 #pragma once
 #include "kit.h"
 #include <vector>
+#include <string.h>
 
 #include "../platform.h"
 
@@ -127,32 +128,51 @@ static const float WF_SPAWN[3][2] = {
 
 struct World {
     int level = 0;
-    const uint8_t* cells = nullptr;     // packed 15-bit cells in mapped flash
-    const uint16_t* mipCells = nullptr; // 4x downsampled 15-bit cells (raw, copied to RAM)
     Palette palette;
 };
+
+// Cell tiles are read from the SD card on demand through a small 16-entry cache
+// (16 x 480 = 7.7 KB). The 4x cockpit/terrain minimap uses the mip table instead,
+// so only a handful of full-resolution tiles are touched per frame.
+static constexpr int WF_TILE_SLOTS = 16;
+static uint32_t wfTileTag[WF_TILE_SLOTS];   // (level<<16 | tile) + 1, 0 = empty
+static uint8_t wfTileData[WF_TILE_SLOTS][480];
 
 static inline uint16_t cellAt(const World& w, int x, int y) {
     uint32_t ux = (uint32_t)x & WORLD_MASK;
     uint32_t uy = (uint32_t)y & WORLD_MASK;
     uint32_t tid = ((uy >> 4) << 6) | (ux >> 4);
+    uint32_t key = ((uint32_t)w.level << 16) | tid;
+    int slot = (int)(tid & (WF_TILE_SLOTS - 1));
+    if (wfTileTag[slot] != key + 1) {
+        uint32_t off = (uint32_t)w.level * WF_LEVEL_BYTES + tid * 480u;
+        if (!platform_level_read(off, wfTileData[slot], 480)) {
+            memset(wfTileData[slot], 0, 480);
+            wfTileTag[slot] = 0;
+        } else {
+            wfTileTag[slot] = key + 1;
+        }
+    }
     uint32_t inner = ((uy & 15u) << 4) | (ux & 15u);
     uint32_t bit = inner * 15u;
-    const uint8_t* p = w.cells + tid * 480u + (bit >> 3);
+    const uint8_t* p = wfTileData[slot] + (bit >> 3);
     uint32_t v = (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16);
     return (uint16_t)((v >> (bit & 7u)) & 0x7FFFu);
 }
 
 static void initWorlds(World worlds[3]) {
-    const uint8_t* mapped = platform_map_levels();
     Palette pal = buildPalette();
     for (int i = 0; i < 3; ++i) {
         worlds[i].level = i;
         worlds[i].palette = pal;
-        const uint8_t* base = mapped ? mapped + (size_t)i * WF_LEVEL_BYTES : nullptr;
-        worlds[i].cells = base;
-        worlds[i].mipCells = base ? (const uint16_t*)(base + WF_CELLS_BYTES) : nullptr;
     }
+    memset(wfTileTag, 0, sizeof(wfTileTag));
+}
+
+// Copy a level's 256x256 mip table (128 KB) from SD into the caller's RAM buffer.
+static inline bool loadLevelMip(const World& w, uint16_t* dst) {
+    return platform_level_read((uint32_t)w.level * WF_LEVEL_BYTES + WF_CELLS_BYTES,
+                               dst, WF_MIPCELLS_BYTES);
 }
 
 static inline int groundAt(const World& world, float x, float y) {

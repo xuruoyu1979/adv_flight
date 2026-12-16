@@ -1,5 +1,6 @@
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -22,7 +23,8 @@ bool platform_key_down(uint8_t key_id);
 // Expand the 120x68 RGB888 framebuffer to the 240x135 panel and send it by DMA.
 void platform_present(const uint32_t* color, int w, int h);
 uint32_t platform_free_heap(void);
-const uint8_t* platform_map_levels(void);
+uint32_t platform_largest_free(void);
+bool platform_level_read(uint32_t off, void* dst, size_t len);
 
 #ifdef __cplusplus
 }
