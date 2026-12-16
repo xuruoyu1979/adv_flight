@@ -130,10 +130,8 @@ static void drawUnder(Framebuffer& fb, Camera& cam, const World& world, const Hu
         int tall = jsround(hud.slow * fb.height * 0.07f);
         for (int y = 0; y < tall; ++y) {
             for (int x = 0; x < W; ++x) {
-                if (BAYER4[((y & 3) << 2) | (x & 3)] < 13) {
-                    fb.color[y * W + x] = HC.PLATE;
-                    fb.color[(H - 1 - y) * W + x] = HC.PLATE;
-                }
+                fb.color[y * W + x] = HC.PLATE;
+                fb.color[(H - 1 - y) * W + x] = HC.PLATE;
             }
         }
     }
@@ -149,8 +147,8 @@ static void drawUnder(Framebuffer& fb, Camera& cam, const World& world, const Hu
                     if (y >= deep && y < H - deep) x = W - deep - 1;
                     continue;
                 }
-                if (ink * (1.0f - (float)edge / deep) > (float)BAYER4[((y & 3) << 2) | (x & 3)])
-                    fb.color[y * W + x] = HC.HURT;
+                int amt = (int)(ink * (1.0f - (float)edge / deep) * 16.0f);
+                if (amt > 0) fb.color[y * W + x] = mixColor(fb.color[y * W + x], HC.HURT, amt);
             }
         }
     }

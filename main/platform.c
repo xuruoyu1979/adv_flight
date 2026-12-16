@@ -138,9 +138,9 @@ static void keyboard_init(void) {
     };
     ESP_ERROR_CHECK(i2c_param_config(KB_I2C_PORT, &conf));
     ESP_ERROR_CHECK(i2c_driver_install(KB_I2C_PORT, conf.mode, 0, 0, 0));
-    kb_write(0x1D, 0x1F); // KP_GPIO1 cols
-    kb_write(0x1E, 0xFF); // KP_GPIO2 cols
-    kb_write(0x1F, 0x03); // KP_GPIO3 cols 8-9
+    kb_write(0x1D, 0xFF); // KP_GPIO1 rows R0-R7
+    kb_write(0x1E, 0xFF); // KP_GPIO2 cols C0-C7
+    kb_write(0x1F, 0x03); // KP_GPIO3 cols C8-C9
     kb_write(0x29, 0x00);
     kb_write(0x2A, 0x00);
     kb_write(0x2B, 0x00);

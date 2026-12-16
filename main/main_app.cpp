@@ -46,6 +46,7 @@ extern "C" void app_main(void) {
 
     bool prevE = false, prevR = false, prevQ = false;
     bool prevSpace = false, prevEnter = false, prevDel = false, prevM = false;
+    bool prevDownArrow = false;
     int64_t last = esp_timer_get_time();
 
     while(true) {
@@ -77,12 +78,15 @@ extern "C" void app_main(void) {
         bool sp = platform_key_down(K_SPACE);
         if(sp && !prevSpace) game->nextView();
         bool en = platform_key_down(K_ENTER);
+        bool downArrow = platform_key_down(K_DOWN);
         if(en && !prevEnter) game->descend();
+        if(downArrow && game->canDescendNow()) game->descend();
         bool del = platform_key_down(K_DEL);
         if(del && !prevDel) game->ascend();
         bool m = platform_key_down(K_M);
         if(m && !prevM) audio_toggle_mute();
         prevE = e; prevR = r; prevQ = q; prevSpace = sp; prevEnter = en; prevDel = del; prevM = m;
+        prevDownArrow = downArrow;
 
         float dt = (float)(now - last) / 1e6f;
         last = now;

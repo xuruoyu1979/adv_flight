@@ -727,11 +727,18 @@ struct Game {
             float ink = cover * 17.0f;
             float lit = fminf(3.0f, feel.flash * 7.0f);
             int W = fb.width, H = fb.height;
-            for (int y = 0; y < H; ++y) {
-                for (int x = 0, o = y * W; x < W; ++x, ++o) {
-                    int grain = BAYER4[((y & 3) << 2) | (x & 3)];
-                    if (ink > (float)grain) fb.color[o] = haze;
-                    else if (lit > (float)(15 - grain)) fb.color[o] = rgb(255, 255, 255);
+            int litAmt = (int)(lit * 16.0f);
+            if (litAmt > 0 || ink > 0.0f) {
+                for (int y = 0; y < H; ++y) {
+                    for (int x = 0, o = y * W; x < W; ++x, ++o) {
+                        if (ink > 0.0f) {
+                            // Level-change haze keeps its dithered mosaic look.
+                            int grain = BAYER4[((y & 3) << 2) | (x & 3)];
+                            if (ink > (float)grain) { fb.color[o] = haze; continue; }
+                        }
+                        // Hit/blast flash: soft white tint instead of a Bayer-dot grid.
+                        if (litAmt > 0) fb.color[o] = mixColor(fb.color[o], 0xFFFFFFFFu, litAmt);
+                    }
                 }
             }
         }

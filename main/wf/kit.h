@@ -86,6 +86,8 @@ struct Framebuffer {
         if (depth.size() < used) depth.resize(used);
         if (mask.size() < (used + 7) / 8) mask.resize((used + 7) / 8);
         std::memset(color.data(), 0, used * sizeof(uint32_t));
+        // drawSky fills EMPTY pixels without writing depth, so reset depth too.
+        std::fill(depth.begin(), depth.begin() + used, FAR_DEPTH);
     }
 };
 

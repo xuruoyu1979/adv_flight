@@ -16,7 +16,7 @@ city dogfights, missiles and morphing craft.
 - E: launch missile
 - Q / R: roll
 - Space: cycle view (overhead / chase / cockpit)
-- Enter: descend through the level door (Earth -> USA -> San Francisco)
+- Enter (or Down arrow once over the beam): descend through the level door (Earth -> USA -> San Francisco)
 - Delete / Backspace: ascend to the previous level
 - M: sound off / on
 - RESET: exit (the game is flashed to the `flippe` slot, launched from the Launcher)
