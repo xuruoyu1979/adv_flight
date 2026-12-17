@@ -195,6 +195,14 @@ def main():
     for f in glob.glob(os.path.join(os.path.dirname(__file__), '../kys_src/src/*')):
         try: charset |= set(open(f, 'rb').read().decode('utf-8', errors='ignore'))
         except: pass
+    # names/descriptions stored in the save database (roles, items, submaps...)
+    try:
+        z0 = zipfile.ZipFile(os.path.join(SRC, 'save', '0.zip'))
+        for nm in z0.namelist():
+            if nm.endswith('.db'):
+                charset |= set(z0.read(nm).decode('utf-8', errors='ignore'))
+    except Exception:
+        pass
     charset |= set(chr(i) for i in range(32, 127))
     os.makedirs(os.path.join(DST, 'font'), exist_ok=True)
     cs_path = os.path.join(DST, 'font', '_charset.tmp')
