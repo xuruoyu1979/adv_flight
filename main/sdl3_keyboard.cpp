@@ -119,6 +119,66 @@ extern "C" int g_fb_dump_req;
 bool SDL_PollEvent(SDL_Event* e)
 {
     if (!e) return false;
+    platform_keyboard_poll();
+    // detect key edges for all raw ids in the ADV key map
+    static const int raw_ids[] = {
+        1, 2, 3, 4, 6, 7, 8, 12, 13, 14, 16, 17, 18, 22, 23, 24, 26, 27, 28, 33,
+        38, 44, 48, 52, 53, 54, 57, 58, 64, 65, 67, 68,
+        // remaining letter/number raw ids: compute from matrix where needed
+    };
+    uint64_t now = 0;
+#ifdef ESP_PLATFORM
+    now = (uint64_t)esp_timer_get_time() / 1000ull;
+#endif
+    // update shift state from raw 7
+    g_shift_state = platform_key_down(7);
+    // scan all 128 raw ids to form key events
+    for (int raw = 0; raw < 128; raw++) {
+        bool down = platform_key_down((uint8_t)raw);
+        bool was = g_prev_down[raw];
+        if (down == was) {
+            if (down && now && now >= g_next_repeat[raw]) {
+                KeyInfo ki = raw_to_key(raw, g_shift_state);
+                if (ki.key) {
+                    SDL_Event ev; std::memset(&ev, 0, sizeof(ev));
+                    ev.type = SDL_EVENT_KEY_DOWN;
+                    ev.key.key = ki.key; ev.key.scancode = (SDL_Scancode)g_scancode_from_key(ki.key);
+                    ev.key.down = true; ev.key.repeat = true;
+                    g_events.push_back(ev);
+                }
+                g_next_repeat[raw] = now + 80;
+            }
+            continue;
+        }
+        g_prev_down[raw] = down;
+        KeyInfo ki = raw_to_key(raw, g_shift_state);
+        if (!ki.key) continue;
+        if (down) {
+            g_events.push_back(SDL_Event());
+            auto& ev = g_events.back(); std::memset(&ev, 0, sizeof(ev));
+            ev.type = SDL_EVENT_KEY_DOWN;
+            ev.key.key = ki.key; ev.key.scancode = (SDL_Scancode)g_scancode_from_key(ki.key);
+            ev.key.down = true;
+            g_keystate[g_scancode_from_key(ki.key) & 511] = true;
+            g_next_repeat[raw] = now + 350;
+            if (g_text_input && ki.text) {
+                // emit text input event after key down
+                SDL_Event te; std::memset(&te, 0, sizeof(te));
+                te.type = SDL_EVENT_TEXT_INPUT;
+                static char textbuf[8];
+                textbuf[0] = ki.text; textbuf[1] = 0;
+                te.text.text = textbuf;
+                g_events.push_back(te);
+            }
+        } else {
+            SDL_Event ev; std::memset(&ev, 0, sizeof(ev));
+            ev.type = SDL_EVENT_KEY_UP;
+            ev.key.key = ki.key; ev.key.scancode = (SDL_Scancode)g_scancode_from_key(ki.key);
+            ev.key.down = false;
+            g_events.push_back(ev);
+            g_keystate[g_scancode_from_key(ki.key) & 511] = false;
+        }
+    }
     if (g_events.empty()) return false;
     *e = g_events.front();
     g_events.pop_front();
