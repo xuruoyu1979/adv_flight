@@ -35,6 +35,7 @@ public:
     Role* getRole() { return role_; }
 
     void setExtentionVisible(bool b);
+    void drawCompact();
 
     std::shared_ptr<Menu>& getMenu() { return menu_; }
 };

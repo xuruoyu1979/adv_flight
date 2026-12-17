@@ -205,10 +205,7 @@ void Menu::onPressedCancel()
 
 void Menu::onEntrance()
 {
-    if (!checkAllNormal())
-    {
-        active_child_ = start_;
-    }
+    active_child_ = start_;
     forceActiveChild();
 }
 

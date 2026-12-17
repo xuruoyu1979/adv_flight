@@ -77,11 +77,12 @@ static std::string g_layers_path, g_events_path;
 
 MAP_INT*& SubMapInfo::cacheLayers() { return g_sm_layers; }
 SubMapEvent*& SubMapInfo::cacheEvents() { return g_sm_events_ch[0]; }
+static bool ensureEventsLoaded(int chunk);
 SubMapEvent* SubMapInfo::eventPtr(int i)
 {
     if (i < 0 || i >= SUBMAP_EVENT_COUNT) return nullptr;
     int c = i / kSmEvChunkN;
-    if (!g_sm_events_ch[c]) return nullptr;
+    if (!ensureEventsLoaded(c)) return nullptr;
     return &g_sm_events_ch[c][i % kSmEvChunkN];
 }
 int16_t& SubMapInfo::cacheSlot() { return g_sm_slot; }
@@ -89,81 +90,94 @@ int16_t& SubMapInfo::cacheSlot() { return g_sm_slot; }
 static const int kSmCells = SUBMAP_LAYER_COUNT * SUBMAP_COORD_COUNT * SUBMAP_COORD_COUNT;
 static const int kSmCellsOne = SUBMAP_COORD_COUNT * SUBMAP_COORD_COUNT;
 
-static bool loadSubMapSlot(int slot)
+// per-layer / per-event-chunk load state for the current slot
+static bool g_sm_layer_ok[SUBMAP_LAYER_COUNT] = {};
+static bool g_sm_ev_ok[kSmEvChunks] = {};
+static bool g_sm_pal_ok = false;
+
+static void resetSlotState()
 {
-    if (slot < 0) return false;
-    for (int layer = 0; layer < SUBMAP_LAYER_COUNT; layer++)
-    {
-        if (!g_sm_cells[layer]) g_sm_cells[layer] = (uint8_t*)std::malloc(kSmCellsOne);
-        if (!g_sm_cells[layer]) { LOG("[kys] loadSubMapSlot: cells malloc failed layer {}\n", layer); return false; }
-        std::memset(g_sm_cells[layer], 0, kSmCellsOne);
-    }
+    for (int i = 0; i < SUBMAP_LAYER_COUNT; i++) g_sm_layer_ok[i] = false;
+    for (int i = 0; i < kSmEvChunks; i++) g_sm_ev_ok[i] = false;
+    g_sm_pal_ok = false;
+}
+
+static void loadSubMapSlot(int slot)
+{
+    // adv_kys: everything is loaded lazily (per layer / per event chunk) so a
+    // sub scene starts without needing 24 KB of contiguous free heap.
+    g_sm_slot = (int16_t)slot;
+    resetSlotState();
+}
+
+static bool ensureLayerLoaded(int layer)
+{
+    if (layer < 0 || layer >= SUBMAP_LAYER_COUNT) return false;
+    if (g_sm_layer_ok[layer]) return true;
+    if (g_sm_slot < 0) return false;
+    if (!g_sm_cells[layer]) g_sm_cells[layer] = (uint8_t*)std::malloc(kSmCellsOne);
+    if (!g_sm_cells[layer]) return false;
+    std::memset(g_sm_cells[layer], 0, kSmCellsOne);
     if (!g_sm_pal) g_sm_pal = (int16_t*)std::malloc(sizeof(int16_t) * SUBMAP_LAYER_COUNT * 256);
     if (!g_sm_pal_n) g_sm_pal_n = (uint16_t*)std::malloc(sizeof(uint16_t) * SUBMAP_LAYER_COUNT);
-    if (!g_sm_pal || !g_sm_pal_n) { LOG("[kys] loadSubMapSlot: pal malloc failed\n"); return false; }
-    std::memset(g_sm_pal_n, 0, sizeof(uint16_t) * SUBMAP_LAYER_COUNT);
-    // events in small chunks (a 4.4 KB block doesn't fit in the largest hole)
-    for (int c = 0; c < kSmEvChunks; c++)
-    {
-        if (!g_sm_events_ch[c]) g_sm_events_ch[c] = (SubMapEvent*)std::malloc(sizeof(SubMapEvent) * kSmEvChunkN);
-        if (!g_sm_events_ch[c]) { LOG("[kys] loadSubMapSlot: events chunk {} failed\n", c); return false; }
-        std::memset(g_sm_events_ch[c], 0, sizeof(SubMapEvent) * kSmEvChunkN);
-    }
-
+    if (!g_sm_pal || !g_sm_pal_n) return false;
+    g_sm_pal_n[layer] = 0;
     bool ok = false;
     FILE* f = g_layers_path.empty() ? nullptr : std::fopen(g_layers_path.c_str(), "rb");
     if (f)
     {
-        // read one layer in small chunks and palette-compress it on the fly
         enum { CH = 256 };
         MAP_INT chunk[CH];
+        long off = (long)g_sm_slot * (long)(sizeof(MAP_INT) * kSmCells) + (long)layer * (long)(sizeof(MAP_INT) * kSmCellsOne);
+        std::fseek(f, off, SEEK_SET);
+        int16_t* pal = g_sm_pal + layer * 256;
+        int n = 0;
+        uint8_t* dst = g_sm_cells[layer];
         ok = true;
-        for (int layer = 0; layer < SUBMAP_LAYER_COUNT && ok; layer++)
+        for (int i = 0; i < kSmCellsOne && ok; )
         {
-            long off = (long)slot * (long)(sizeof(MAP_INT) * kSmCells) + (long)layer * (long)(sizeof(MAP_INT) * kSmCellsOne);
-            std::fseek(f, off, SEEK_SET);
-            int16_t* pal = g_sm_pal + layer * 256;
-            int n = 0;
-            uint8_t* dst = g_sm_cells[layer];
-            for (int i = 0; i < kSmCellsOne && ok; )
+            int cnt = (kSmCellsOne - i < CH) ? (kSmCellsOne - i) : CH;
+            if (std::fread(chunk, sizeof(MAP_INT), cnt, f) != (size_t)cnt) { ok = false; break; }
+            for (int j = 0; j < cnt; j++)
             {
-                int cnt = (kSmCellsOne - i < CH) ? (kSmCellsOne - i) : CH;
-                if (std::fread(chunk, sizeof(MAP_INT), cnt, f) != (size_t)cnt) { ok = false; break; }
-                for (int j = 0; j < cnt; j++)
+                MAP_INT v = chunk[j];
+                int k = -1;
+                for (int p = 0; p < n; p++) { if (pal[p] == v) { k = p; break; } }
+                if (k < 0)
                 {
-                    MAP_INT v = chunk[j];
-                    int k = -1;
-                    for (int p = 0; p < n; p++) { if (pal[p] == v) { k = p; break; } }
-                    if (k < 0)
-                    {
-                        if (n < 256) { k = n; pal[n++] = v; }
-                        else { k = 0; }
-                    }
-                    dst[i + j] = (uint8_t)k;
+                    if (n < 256) { k = n; pal[n++] = v; }
+                    else { k = 0; }
                 }
-                i += cnt;
+                dst[i + j] = (uint8_t)k;
             }
-            g_sm_pal_n[layer] = (uint16_t)n;
+            i += cnt;
         }
         std::fclose(f);
+        g_sm_pal_n[layer] = (uint16_t)n;
     }
-    if (!ok) { for (int layer = 0; layer < SUBMAP_LAYER_COUNT; layer++) std::memset(g_sm_cells[layer], 0, kSmCellsOne); }
-    ok = false;
-    f = g_events_path.empty() ? nullptr : std::fopen(g_events_path.c_str(), "rb");
+    g_sm_layer_ok[layer] = ok;
+    return ok;
+}
+
+static bool ensureEventsLoaded(int chunk)
+{
+    if (chunk < 0 || chunk >= kSmEvChunks) return false;
+    if (g_sm_ev_ok[chunk]) return true;
+    if (g_sm_slot < 0) return false;
+    if (!g_sm_events_ch[chunk]) g_sm_events_ch[chunk] = (SubMapEvent*)std::malloc(sizeof(SubMapEvent) * kSmEvChunkN);
+    if (!g_sm_events_ch[chunk]) return false;
+    std::memset(g_sm_events_ch[chunk], 0, sizeof(SubMapEvent) * kSmEvChunkN);
+    bool ok = false;
+    FILE* f = g_events_path.empty() ? nullptr : std::fopen(g_events_path.c_str(), "rb");
     if (f)
     {
-        ok = true;
-        for (int c = 0; c < kSmEvChunks && ok; c++)
-        {
-            long off = (long)slot * (long)(sizeof(SubMapEvent) * SUBMAP_EVENT_COUNT) + (long)c * (long)(sizeof(SubMapEvent) * kSmEvChunkN);
-            std::fseek(f, off, SEEK_SET);
-            if (std::fread(g_sm_events_ch[c], 1, sizeof(SubMapEvent) * kSmEvChunkN, f) == 0) ok = false;
-        }
+        long off = (long)g_sm_slot * (long)(sizeof(SubMapEvent) * SUBMAP_EVENT_COUNT) + (long)chunk * (long)(sizeof(SubMapEvent) * kSmEvChunkN);
+        std::fseek(f, off, SEEK_SET);
+        ok = std::fread(g_sm_events_ch[chunk], 1, sizeof(SubMapEvent) * kSmEvChunkN, f) > 0;
         std::fclose(f);
     }
-    if (!ok) { for (int c = 0; c < kSmEvChunks; c++) std::memset(g_sm_events_ch[c], 0, sizeof(SubMapEvent) * kSmEvChunkN); }
-    g_sm_slot = (int16_t)slot;
-    return true;
+    g_sm_ev_ok[chunk] = ok;
+    return ok;
 }
 
 void SubMapInfo::ensureLoaded()
@@ -175,7 +189,7 @@ void SubMapInfo::ensureLoaded()
 MAP_INT SubMapInfo::layerValue(int layer, int x, int y)
 {
     ensureLoaded();
-    if (layer < 0 || layer >= SUBMAP_LAYER_COUNT || !g_sm_cells[layer]) return 0;
+    if (!ensureLayerLoaded(layer)) return 0;
     int i = y * SUBMAP_COORD_COUNT + x;
     if (i < 0 || i >= kSmCellsOne) return 0;
     int k = g_sm_cells[layer][i];
@@ -186,7 +200,7 @@ MAP_INT SubMapInfo::layerValue(int layer, int x, int y)
 void SubMapInfo::setLayerValue(int layer, int x, int y, MAP_INT v)
 {
     ensureLoaded();
-    if (layer < 0 || layer >= SUBMAP_LAYER_COUNT || !g_sm_cells[layer]) return;
+    if (!ensureLayerLoaded(layer)) return;
     int i = y * SUBMAP_COORD_COUNT + x;
     if (i < 0 || i >= kSmCellsOne) return;
     int16_t* pal = g_sm_pal + layer * 256;
@@ -194,6 +208,7 @@ void SubMapInfo::setLayerValue(int layer, int x, int y, MAP_INT v)
     for (int j = 0; j < n; j++) { if (pal[j] == v) { g_sm_cells[layer][i] = (uint8_t)j; return; } }
     if (n < 256) { pal[n] = v; g_sm_pal_n[layer] = (uint16_t)(n + 1); g_sm_cells[layer][i] = (uint8_t)n; }
 }
+
 void Save::setSubMapDataFiles(const std::string& layers, const std::string& events)
 {
     if (g_layers_path != layers || g_events_path != events)
@@ -320,36 +335,50 @@ bool Save::save(int num)
     auto submap_count = submap_infos_mem_.size();
     auto writeAll = [&](const std::string& layers_path, const std::string& events_path) -> bool
     {
-        FILE* fl = std::fopen(layers_path.c_str(), "wb");
-        FILE* fe = std::fopen(events_path.c_str(), "wb");
-        if (!fl || !fe) { if (fl) std::fclose(fl); if (fe) std::fclose(fe); return false; }
-        bool ok = true;
+        // adv_kys: copy the raw int16 layer / event blocks straight from the
+        // currently loaded data files (no palette decode needed).
         const size_t lsz = sizeof(MAP_INT) * SUBMAP_LAYER_COUNT * SUBMAP_COORD_COUNT * SUBMAP_COORD_COUNT;
         const size_t dsz = sizeof(SubMapEvent) * SUBMAP_EVENT_COUNT;
-        for (size_t i = 0; i < submap_count && ok; i++)
+        std::string tmp_l = layers_path + ".tmp", tmp_e = events_path + ".tmp";
+        FILE* fi_l = g_layers_path.empty() ? nullptr : std::fopen(g_layers_path.c_str(), "rb");
+        FILE* fi_e = g_events_path.empty() ? nullptr : std::fopen(g_events_path.c_str(), "rb");
+        FILE* fo_l = std::fopen(tmp_l.c_str(), "wb");
+        FILE* fo_e = std::fopen(tmp_e.c_str(), "wb");
+        bool ok = fi_l && fi_e && fo_l && fo_e;
+        if (ok)
         {
-            auto& sm = submap_infos_mem_[i];
-            if (sm.fileSlot_ < 0) sm.fileSlot_ = (int16_t)(sm.ID >= 0 ? sm.ID : (int)i);
-            sm.ensureLoaded();
-            // unpack the palette-compressed layers back to int16
-            MAP_INT* buf = (MAP_INT*)std::malloc(sizeof(MAP_INT) * kSmCellsOne);
-            if (!buf) { ok = false; break; }
-            for (int layer = 0; layer < SUBMAP_LAYER_COUNT && ok; layer++)
+            char buf[1024];
+            for (size_t i = 0; i < submap_count && ok; i++)
             {
-                int16_t* pal = g_sm_pal + layer * 256;
-                int n = g_sm_pal_n[layer];
-                const uint8_t* src = g_sm_cells[layer];
-                for (int j = 0; j < kSmCellsOne; j++) { int k = src ? src[j] : 0; buf[j] = (k < n) ? pal[k] : 0; }
-                if (std::fwrite(buf, 1, sizeof(MAP_INT) * kSmCellsOne, fl) != sizeof(MAP_INT) * kSmCellsOne) ok = false;
-            }
-            std::free(buf);
-            for (int c = 0; c < kSmEvChunks && ok; c++)
-            {
-                if (std::fwrite(g_sm_events_ch[c], 1, sizeof(SubMapEvent) * kSmEvChunkN, fe) != sizeof(SubMapEvent) * kSmEvChunkN) ok = false;
+                auto& sm = submap_infos_mem_[i];
+                int slot_i = sm.fileSlot_ >= 0 ? sm.fileSlot_ : (sm.ID >= 0 ? sm.ID : (int)i);
+                if (std::fseek(fi_l, (long)slot_i * (long)lsz, SEEK_SET) != 0) { ok = false; break; }
+                for (size_t left = lsz; left > 0 && ok; )
+                {
+                    size_t nb = left < sizeof(buf) ? left : sizeof(buf);
+                    if (std::fread(buf, 1, nb, fi_l) != nb || std::fwrite(buf, 1, nb, fo_l) != nb) ok = false;
+                    left -= nb;
+                }
+                if (std::fseek(fi_e, (long)slot_i * (long)dsz, SEEK_SET) != 0) { ok = false; break; }
+                for (size_t left = dsz; left > 0 && ok; )
+                {
+                    size_t nb = left < sizeof(buf) ? left : sizeof(buf);
+                    if (std::fread(buf, 1, nb, fi_e) != nb || std::fwrite(buf, 1, nb, fo_e) != nb) ok = false;
+                    left -= nb;
+                }
             }
         }
-        std::fclose(fl); std::fclose(fe);
-        return ok;
+        if (fi_l) std::fclose(fi_l);
+        if (fi_e) std::fclose(fi_e);
+        if (fo_l) std::fclose(fo_l);
+        if (fo_e) std::fclose(fo_e);
+        if (!ok) return false;
+        filefunc::removeFile(layers_path);
+        filefunc::removeFile(events_path);
+        if (std::rename(tmp_l.c_str(), layers_path.c_str()) != 0) return false;
+        if (std::rename(tmp_e.c_str(), events_path.c_str()) != 0) return false;
+        if (g_layers_path == layers_path) { /* caller's data files still valid */ }
+        return true;
     };
     if (ZIP_SAVE)
     {

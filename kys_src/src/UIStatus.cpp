@@ -101,6 +101,11 @@ void UIStatus::draw()
         setExtentionVisible(false);
         return;
     }
+    if (Font::textScale() > 1.0f)
+    {
+        drawCompact();
+        return;
+    }
     TextureManager::getInstance()->renderTexture("head", role_->HeadID, x_ + 10, y_ + 20);
 
     auto font = Font::getInstance();
@@ -497,4 +502,72 @@ void UIStatus::setExtentionVisible(bool b)
         em->setVisible(b);
     }
     equip_item_->setVisible(b);
+}
+
+// adv_kys: 240x135-friendly layout (the original 1280x720 grid has 25 px
+// line spacing, which cannot hold the 2x-scaled text).
+void UIStatus::drawCompact()
+{
+    auto font = Font::getInstance();
+    const Color white{ 255, 255, 255, 255 };
+    const Color gold{ 255, 215, 0, 255 };
+    const Color label{ 255, 250, 205, 255 };
+    const int fs = 26;
+    const int cx[4] = { 14, 330, 646, 962 };
+    auto put = [&](const std::string& txt, const Color& c, int x, int y, int sz = -1) {
+        font->draw(txt, sz < 0 ? fs : sz, x, y, c);
+    };
+    // line 0
+    put(role_->Name, gold, cx[0], 2, 34);
+    put(std::format("等級{}", (int)role_->Level), label, cx[1], 10);
+    put(std::format("生命{}/{}", (std::max)(0, (int)role_->HP), (int)role_->MaxHP), white, cx[2], 10);
+    put(std::format("內力{}/{}", (int)role_->MP, (int)role_->MaxMP), white, cx[3], 10);
+    // line 1
+    int exp_up = role_->getLevelUpExp(role_->Level);
+    put(std::format("經驗{}", (int)role_->Exp), white, cx[0], 86);
+    put(exp_up != INT_MAX ? std::format("升級{}", exp_up) : std::string("升級--"), white, cx[1], 86);
+    put(std::format("體力{}", (int)role_->PhysicalPower), white, cx[2], 86);
+    if (show_random_properties_)
+    {
+        put(std::format("資質{}", (int)role_->IQ), white, cx[3], 86);
+    }
+    // line 2
+    put(std::format("攻擊{}", (int)role_->Attack), white, cx[0], 162);
+    put(std::format("防禦{}", (int)role_->Defence), white, cx[1], 162);
+    put(std::format("輕功{}", (int)role_->Speed), white, cx[2], 162);
+    if (show_random_properties_)
+    {
+        put(std::format("體質{}", (int)role_->IncLife), white, cx[3], 162);
+    }
+    // line 3
+    put(std::format("醫療{}", (int)role_->Medicine), white, cx[0], 238);
+    put(std::format("解毒{}", (int)role_->Detoxification), white, cx[1], 238);
+    put(std::format("用毒{}", (int)role_->UsePoison), white, cx[2], 238);
+    put(std::format("暗器{}", (int)role_->HiddenWeapon), white, cx[3], 238);
+    // line 4
+    put(std::format("拳掌{}", (int)role_->Fist), white, cx[0], 314);
+    put(std::format("御劍{}", (int)role_->Sword), white, cx[1], 314);
+    put(std::format("耍刀{}", (int)role_->Knife), white, cx[2], 314);
+    put(std::format("特殊{}", (int)role_->Unusual), white, cx[3], 314);
+    // 武學: learned magic list, 2 columns x 3 rows
+    int row = 0;
+    for (int i = 0; i < ROLE_MAGIC_COUNT; i++)
+    {
+        auto magic = Save::getInstance()->getRoleLearnedMagic(role_, i);
+        if (!magic) { continue; }
+        int col = row % 2, line = row / 2;
+        int mx = cx[0] + col * 632;
+        int my = 390 + line * 52;
+        put(std::format("{}{}", magic->Name, (int)role_->getRoleShowLearnedMagicLevel(i)), label, mx, my);
+        row++;
+        if (row >= 6) { break; }
+    }
+    // equipment / practice
+    int ey = 390 + 3 * 52 + 6;
+    auto equip = Save::getInstance()->getItem(role_->Equip0);
+    auto equip1 = Save::getInstance()->getItem(role_->Equip1);
+    auto book = Save::getInstance()->getItem(role_->PracticeItem);
+    put(std::format("武器{}", equip ? equip->Name : std::string("無")), label, cx[0], ey);
+    put(std::format("防具{}", equip1 ? equip1->Name : std::string("無")), label, cx[1], ey);
+    put(std::format("修煉{}", book ? book->Name : std::string("無")), label, cx[2], ey);
 }

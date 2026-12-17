@@ -7,14 +7,18 @@ RandomRole::RandomRole()
     setShowButton(false);
     setShowRandomProperties(true);
     action_menu_ = std::make_shared<Menu>();
-    action_menu_->setPosition(185, 675);
-    action_menu_->setSize(270, 30);
+    action_menu_->setPosition(430, 655);
+    action_menu_->setSize(420, 60);
+    action_menu_->setStartItem(1);      // adv_kys: default to 確定 so Enter confirms
     button_random_ = action_menu_->addChild<Button>(0, 0);
     button_random_->setText("隨機");
-    button_ok_ = action_menu_->addChild<Button>(90, 0);
+    button_random_->setFontSize(26);
+    button_ok_ = action_menu_->addChild<Button>(150, 0);
     button_ok_->setText("確定");
-    button_cancel_ = action_menu_->addChild<Button>(180, 0);
+    button_ok_->setFontSize(26);
+    button_cancel_ = action_menu_->addChild<Button>(300, 0);
     button_cancel_->setText("取消");
+    button_cancel_->setFontSize(26);
     addChild(action_menu_);
     head_ = addChild<Head>(-290, 100);
 }
