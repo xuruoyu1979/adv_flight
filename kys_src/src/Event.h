@@ -24,10 +24,18 @@ public:
 
 private:
     std::vector<int> offset, length;
-    std::vector<std::string> talk_contents_;
+    // adv_kys: talk lines are read on demand from resource/talkutf8.txt
+    std::vector<uint32_t> talk_offsets_;
+    std::string talk_filepath_;
+    std::string talk_scratch_;
+    int talk_count_ = 0;
     std::vector<std::vector<int>> kdef_;
 
-    std::unordered_map<std::string, int> talk_to_num_;
+public:
+    int talkCount() const { return talk_count_; }
+    std::string getTalkLine(int talk_id);
+
+private:
 
     int leave_event_0_;
     std::vector<int> leave_event_id_;
@@ -163,12 +171,8 @@ public:
 
     const std::string& getTalkContent(int talk_id)
     {
-        if (talk_id < 0 || talk_id >= talk_contents_.size())
-        {
-            static const std::string empty;
-            return empty;
-        }
-        return talk_contents_[talk_id];
+        talk_scratch_ = getTalkLine(talk_id);
+        return talk_scratch_;
     }
 
 private:

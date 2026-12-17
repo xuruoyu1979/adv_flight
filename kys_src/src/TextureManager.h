@@ -47,8 +47,10 @@ struct TextureGroup
 
 public:
     std::vector<TextureWarpper*> group_;
+    std::vector<int16_t> dx_, dy_; // adv_kys: offsets parsed up-front; wrappers are allocated lazily
     int inited_ = 0;
     GroupInfo info_;
+    TextureWarpper* getWrapper(int idx);
     std::string getFileContent(const std::string& filename);
     int getTextureCount() const { return group_.size(); }
 

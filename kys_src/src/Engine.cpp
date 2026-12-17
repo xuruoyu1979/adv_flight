@@ -276,11 +276,11 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     max_y_ = r.h + r.y;
 #endif
 
+    // adv_kys: allocate the big main texture first (while the heap is one block)
+    createMainTexture(SDL_PixelFormat(0), TEXTUREACCESS_TARGET, ui_w_, ui_h_);
     square_ = createRectTexture(100, 100, 0);
 
     std::print("maximum width and height are: {}, {}\n", max_x_, max_y_);
-
-    createMainTexture(SDL_PixelFormat(0), TEXTUREACCESS_TARGET, ui_w_, ui_h_);
     return 0;
 }
 

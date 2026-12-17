@@ -44,7 +44,6 @@
 static esp_lcd_panel_handle_t panel;
 static esp_lcd_panel_io_handle_t panel_io;
 static SemaphoreHandle_t flush_done;
-static uint16_t* panel_buf;
 static bool flush_pending;
 
 static bool flush_done_cb(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t* e,
@@ -102,8 +101,6 @@ static void display_init(void) {
     gpio_set_direction(PIN_LCD_BL, GPIO_MODE_OUTPUT);
     gpio_set_level(PIN_LCD_BL, 1);
     flush_done = xSemaphoreCreateBinary();
-    panel_buf = heap_caps_malloc(LCD_H_RES * LCD_V_RES * sizeof(uint16_t), MALLOC_CAP_DMA);
-    if (!panel_buf) ESP_LOGE(TAG, "no panel buffer");
 }
 
 static bool kb_write(uint8_t reg, uint8_t val) {
@@ -182,23 +179,22 @@ void platform_init(void) {
 }
 
 // Present a 240x135 framebuffer of RGB565 pixels to the panel (expanding 1px rows to 2px).
-void platform_present(const uint16_t* color565, int w, int h) {
-    if (!panel_buf) return;
-    if (flush_pending) {
-        xSemaphoreTake(flush_done, pdMS_TO_TICKS(100));
-        flush_pending = false;
-    }
-    for (int sy = 0; sy < h && sy < LCD_V_RES; sy++) {
-        const uint16_t* src = color565 + (size_t)sy * w;
-        uint16_t* d0 = &panel_buf[(size_t)sy * LCD_H_RES];
-        for (int x = 0; x < w && x < LCD_H_RES; x++) {
-            uint16_t v = (uint16_t)((src[x] >> 8) | (src[x] << 8));
-            d0[x] = v;
-        }
+void platform_present(uint16_t* color565, int w, int h) {
+    // No separate panel buffer: byte-swap the (little-endian) RGB565 backbuffer
+    // in place, DMA it straight to the LCD, wait for completion and swap back.
+    int n = w * h;
+    if (n > LCD_H_RES * LCD_V_RES) n = LCD_H_RES * LCD_V_RES;
+    for (int i = 0; i < n; i++) {
+        uint16_t v = color565[i];
+        color565[i] = (uint16_t)((v >> 8) | (v << 8));
     }
     xSemaphoreTake(flush_done, 0);
-    esp_lcd_panel_draw_bitmap(panel, 0, 0, LCD_H_RES, LCD_V_RES, panel_buf);
-    flush_pending = true;
+    esp_lcd_panel_draw_bitmap(panel, 0, 0, LCD_H_RES, LCD_V_RES, color565);
+    xSemaphoreTake(flush_done, pdMS_TO_TICKS(100));
+    for (int i = 0; i < n; i++) {
+        uint16_t v = color565[i];
+        color565[i] = (uint16_t)((v >> 8) | (v << 8));
+    }
 }
 
 uint32_t platform_free_heap(void) {
@@ -215,39 +211,52 @@ bool platform_sd_mount(void) {
     if (sd_card) return true;
     gpio_config_t io = { .pin_bit_mask = 1ULL << PIN_SD_PWR, .mode = GPIO_MODE_OUTPUT };
     gpio_config(&io);
-    gpio_set_level(PIN_SD_PWR, 1);
-    vTaskDelay(pdMS_TO_TICKS(30));
 
-    sdmmc_host_t host = SDSPI_HOST_DEFAULT();
-    host.slot = SPI3_HOST;
-    host.max_freq_khz = 10000;
-    spi_bus_config_t bus = {
-        .mosi_io_num = PIN_SD_MOSI,
-        .miso_io_num = PIN_SD_MISO,
-        .sclk_io_num = PIN_SD_SCK,
-        .quadwp_io_num = -1,
-        .quadhd_io_num = -1,
-        .max_transfer_sz = 8192,
-    };
-    esp_err_t err = spi_bus_initialize(host.slot, &bus, SPI_DMA_CH_AUTO);
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
-        ESP_LOGE(TAG, "spi bus: %s", esp_err_to_name(err));
-        return false;
-    }
-    sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
-    slot.gpio_cs = PIN_SD_CS;
-    slot.host_id = host.slot;
-    esp_vfs_fat_sdmmc_mount_config_t cfg = {
-        .format_if_mount_failed = false,
-        .max_files = 4,
-        .allocation_unit_size = 16 * 1024,
-    };
-    err = esp_vfs_fat_sdspi_mount("/sdcard", &host, &slot, &cfg, &sd_card);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "SD mount failed: %s", esp_err_to_name(err));
+    esp_err_t err = ESP_FAIL;
+    for (int attempt = 0; attempt < 4; attempt++) {
+        // power-cycle the card before each attempt (a reset during a flash op can
+        // leave it unresponsive until the supply is cycled)
+        gpio_set_level(PIN_SD_PWR, 0);
+        vTaskDelay(pdMS_TO_TICKS(60));
+        gpio_set_level(PIN_SD_PWR, 1);
+        vTaskDelay(pdMS_TO_TICKS(80));
+
+        sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+        host.slot = SPI3_HOST;
+        host.max_freq_khz = attempt < 2 ? 10000 : 4000;
+        spi_bus_config_t bus = {
+            .mosi_io_num = PIN_SD_MOSI,
+            .miso_io_num = PIN_SD_MISO,
+            .sclk_io_num = PIN_SD_SCK,
+            .quadwp_io_num = -1,
+            .quadhd_io_num = -1,
+            .max_transfer_sz = 8192,
+        };
+        if (attempt == 0) {
+            esp_err_t berr = spi_bus_initialize(host.slot, &bus, SPI_DMA_CH_AUTO);
+            if (berr != ESP_OK && berr != ESP_ERR_INVALID_STATE) {
+                ESP_LOGE(TAG, "spi bus: %s", esp_err_to_name(berr));
+                return false;
+            }
+        }
+        sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
+        slot.gpio_cs = PIN_SD_CS;
+        slot.host_id = host.slot;
+        esp_vfs_fat_sdmmc_mount_config_t cfg = {
+            .format_if_mount_failed = false,
+            .max_files = 4,
+            .allocation_unit_size = 16 * 1024,
+        };
         sd_card = NULL;
-        return false;
+        err = esp_vfs_fat_sdspi_mount("/sdcard", &host, &slot, &cfg, &sd_card);
+        if (err == ESP_OK) {
+            ESP_LOGI(TAG, "SD mounted at /sdcard (attempt %d)", attempt);
+            return true;
+        }
+        ESP_LOGW(TAG, "SD mount attempt %d failed: %s", attempt, esp_err_to_name(err));
+        sd_card = NULL;
+        vTaskDelay(pdMS_TO_TICKS(50));
     }
-    ESP_LOGI(TAG, "SD mounted at /sdcard");
-    return true;
+    ESP_LOGE(TAG, "SD mount failed: %s", esp_err_to_name(err));
+    return false;
 }

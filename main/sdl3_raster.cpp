@@ -54,8 +54,9 @@ void blit_scaled(const TargetView& tv, KyTexture* src,
     const int sw = src->pw, sh = src->ph;
     const float u0 = sx0, v0 = sy0, dus = (sx1 - sx0) / dw, dvs = (sy1 - sy0) / dh;
     const bool sa = src->has_alpha && src->a;
-    const float tr = cr * src->rmod / 255.0f, tg = cg * src->gmod / 255.0f, tb = cb * src->bmod / 255.0f;
-    const float ta = ca * src->amod / 255.0f;
+    // cr..ca are normalised (0..1) vertex colour factors; combine with texture mods
+    const float tr = cr * (src->rmod / 255.0f), tg = cg * (src->gmod / 255.0f), tb = cb * (src->bmod / 255.0f);
+    const float ta = ca * (src->amod / 255.0f);
     for (int y = y0; y < y1; y++) {
         float v = v0 + (y - dy0 + 0.5f) * dvs;
         int sy = (int)v; if (sy < 0) sy = 0; if (sy >= sh) sy = sh - 1;
@@ -68,8 +69,8 @@ void blit_scaled(const TargetView& tv, KyTexture* src,
             int r, g, b; unpack565(srow[sxi], r, g, b);
             int al = 255;
             if (arow) al = arow[sxi];
-            r = r * tr / 255.0f; g = g * tg / 255.0f; b = b * tb / 255.0f;
-            int af = al * ta / 255.0f;
+            r = (int)(r * tr); g = (int)(g * tg); b = (int)(b * tb);
+            int af = (int)(al * ta);
             blend_pixel(drow + x, r, g, b, af, blend);
         }
     }
@@ -186,6 +187,8 @@ void renderer_fill_rect(int x, int y, int w, int h, uint32_t blend)
 
 void renderer_present(void)
 {
+    static int pc = 0;
+    pc++;
     platform_present(g_backbuf, PANEL_W, PANEL_H);
 }
 

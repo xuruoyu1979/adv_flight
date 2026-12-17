@@ -79,6 +79,7 @@ set(KYS_SRCS
 set(ADV_SRCS
     "main_app.cpp"
     "platform.c"
+    "kys_pool.c"
     "sdl3_compat.cpp"
     "sdl3_render.cpp"
     "sdl3_raster.cpp"

@@ -1,5 +1,5 @@
-// SDL3_image compatibility: PNG/JPEG/etc via stb_image plus a tiny raw format
-// ("KYSIMG1") used by the adv_kys converted resource pack.
+// SDL3_image compatibility: PNG/JPEG/etc via stb_image plus the pre-scaled
+// raw formats ("KYSIMG1"/"KYSIMG2") used by the adv_kys converted resources.
 #include "SDL3_image/SDL_image.h"
 #include "sdl3_internal.h"
 
@@ -10,14 +10,65 @@
 #include <cstring>
 #include <cstdlib>
 
-static const char IMG_MAGIC[8] = { 'K','Y','S','I','M','G','1','\0' };
+// Set when the last IMG_Load/IMG_Load_IO returned a pre-scaled KYSIMG2 surface:
+// the surface's w/h are the LOGICAL size while its pixels are pw x ph.
+int g_img_pw = 0, g_img_ph = 0;
+void* g_img2_rgb = nullptr;
+void* g_img2_a = nullptr;
+int g_img2_has_a = 0;
+
+static SDL_Surface* decode_img2(const uint8_t* d, size_t size)
+{
+    if (size < 18) return nullptr;
+    int lw = d[8] | (d[9] << 8), lh = d[10] | (d[11] << 8);
+    int pw = d[12] | (d[13] << 8), ph = d[14] | (d[15] << 8);
+    int has_a = d[16];
+    if (lw <= 0 || lh <= 0 || pw <= 0 || ph <= 0) return nullptr;
+    size_t n = (size_t)pw * ph;
+    size_t need = n * (has_a ? 3 : 2);
+    if (size < 18 + need) return nullptr;
+    uint16_t* rgb = (uint16_t*)kys_alloc(n * 2);
+    uint8_t* a = has_a ? (uint8_t*)kys_alloc(n) : nullptr;
+    if (!rgb || (has_a && !a)) { kys_free(rgb); kys_free(a); return nullptr; }
+    std::memcpy(rgb, d + 18, n * 2);
+    if (has_a) std::memcpy(a, d + 18 + n * 2, n);
+    SDL_Surface* s = new SDL_Surface();
+    std::memset(s, 0, sizeof(SDL_Surface));
+    s->format = SDL_PIXELFORMAT_RGBA8888; s->refcount = 1;
+    s->w = lw; s->h = lh;
+    g_img2_rgb = rgb; g_img2_a = a; g_img2_has_a = has_a ? 1 : 0;
+    g_img_pw = pw; g_img_ph = ph;
+    return s;
+}
+
+static SDL_Surface* decode_img1(const uint8_t* d, size_t size)
+{
+    if (size < 13) return nullptr;
+    int w = d[8] | (d[9] << 8), h = d[10] | (d[11] << 8);
+    int has_a = d[12];
+    size_t need = (size_t)w * h * (has_a ? 3 : 2);
+    if (size < 13 + need) return nullptr;
+    SDL_Surface* s = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGBA8888);
+    if (!s) return nullptr;
+    uint8_t* p = (uint8_t*)s->pixels;
+    const uint8_t* q = d + 13;
+    const uint8_t* a = q + (size_t)w * h * 2;
+    for (size_t i = 0; i < (size_t)w * h; i++) {
+        uint16_t c = (uint16_t)(q[i * 2] | (q[i * 2 + 1] << 8));
+        int r = ((c >> 11) & 31) * 255 / 31;
+        int g = ((c >> 5) & 63) * 255 / 63;
+        int b = (c & 31) * 255 / 31;
+        uint8_t* o = p + i * 4;
+        o[0] = has_a ? a[i] : 255; o[1] = (uint8_t)b; o[2] = (uint8_t)g; o[3] = (uint8_t)r;
+    }
+    return s;
+}
 
 SDL_Surface* IMG_Load_IO(SDL_IOStream* src, bool closeio)
 {
     if (!src) return nullptr;
     Sint64 size = SDL_GetIOSize(src);
     if (size <= 0 || size > 16 * 1024 * 1024) { if (closeio) SDL_CloseIO(src); return nullptr; }
-    // read whole stream (only used for small in-memory textures in zip archives)
     unsigned char* buf = (unsigned char*)std::malloc((size_t)size);
     if (!buf) { if (closeio) SDL_CloseIO(src); return nullptr; }
     SDL_SeekIO(src, 0, SDL_IO_SEEK_SET);
@@ -25,25 +76,12 @@ SDL_Surface* IMG_Load_IO(SDL_IOStream* src, bool closeio)
     if (closeio) SDL_CloseIO(src);
     if ((Sint64)got != size) { std::free(buf); return nullptr; }
 
+    g_img_pw = g_img_ph = 0;
     SDL_Surface* s = nullptr;
-    if (size > 12 && std::memcmp(buf, IMG_MAGIC, 8) == 0) {
-        // KYSIMG1: u16 w, u16 h, u8 has_alpha, then RGB565 (w*h*2) + [alpha (w*h)]
-        int w = buf[8] | (buf[9] << 8), h = buf[10] | (buf[11] << 8);
-        int has_a = buf[12];
-        s = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGBA8888);
-        if (s) {
-            uint8_t* p = (uint8_t*)s->pixels;
-            const uint8_t* q = buf + 13;
-            uint8_t* a = (uint8_t*)(q + (size_t)w * h * 2);
-            for (int i = 0; i < w * h; i++) {
-                uint16_t c = (uint16_t)(q[i * 2] | (q[i * 2 + 1] << 8));
-                int r = ((c >> 11) & 31) * 255 / 31;
-                int g = ((c >> 5) & 63) * 255 / 63;
-                int b = (c & 31) * 255 / 31;
-                uint8_t* o = p + i * 4;
-                o[0] = has_a ? a[i] : 255; o[1] = (uint8_t)b; o[2] = (uint8_t)g; o[3] = (uint8_t)r;
-            }
-        }
+    if (size > 16 && std::memcmp(buf, "KYSIMG2\0", 8) == 0) {
+        s = decode_img2(buf, size);
+    } else if (size > 12 && std::memcmp(buf, "KYSIMG1\0", 8) == 0) {
+        s = decode_img1(buf, size);
     } else {
         int w = 0, h = 0, n = 0;
         unsigned char* px = stbi_load_from_memory(buf, (int)size, &w, &h, &n, 4);
@@ -65,38 +103,41 @@ SDL_Surface* IMG_Load_IO(SDL_IOStream* src, bool closeio)
 
 SDL_Surface* IMG_Load(const char* file)
 {
+    static int dbg = 0;
     if (!file) return nullptr;
+    g_img_pw = g_img_ph = 0;
+    g_img2_rgb = nullptr; g_img2_a = nullptr; g_img2_has_a = 0;
     std::FILE* f = std::fopen(file, "rb");
-    if (!f) return nullptr;
-    std::fseek(f, 0, SEEK_END);
-    long size = std::ftell(f);
-    std::fseek(f, 0, SEEK_SET);
-    if (size <= 0) { std::fclose(f); return nullptr; }
-    // KYSIMG1 raw path: don't buffer the whole file, read fields directly.
+    if (!f) { if (dbg < 5) { printf("[kys] IMG_Load fopen fail %s\n", file); dbg++; } return nullptr; }
     char magic[8];
-    if (size > 13 && std::fread(magic, 1, 8, f) == 8 && std::memcmp(magic, IMG_MAGIC, 8) == 0) {
-        uint16_t w = 0, h = 0; uint8_t has_a = 0;
-        std::fread(&w, 2, 1, f); std::fread(&h, 2, 1, f); std::fread(&has_a, 1, 1, f);
-        SDL_Surface* s = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGBA8888);
-        if (!s) { std::fclose(f); return nullptr; }
-        size_t n = (size_t)w * h;
-        uint16_t* rgb = (uint16_t*)std::malloc(n * 2);
-        if (!rgb) { SDL_DestroySurface(s); std::fclose(f); return nullptr; }
-        bool ok = std::fread(rgb, 2, n, f) == n;
-        uint8_t* a = nullptr;
-        if (ok && has_a) {
-            a = (uint8_t*)std::malloc(n);
-            if (a) ok = std::fread(a, 1, n, f) == n;
-        }
+    if (std::fread(magic, 1, 8, f) != 8) { std::fclose(f); return nullptr; }
+    if (std::memcmp(magic, "KYSIMG2\0", 8) == 0) {
+        uint8_t hdr[10];
+        if (std::fread(hdr, 1, 10, f) != 10) { std::fclose(f); return nullptr; }
+        int lw = hdr[0] | (hdr[1] << 8), lh = hdr[2] | (hdr[3] << 8);
+        int pw = hdr[4] | (hdr[5] << 8), ph = hdr[6] | (hdr[7] << 8);
+        int has_a = hdr[8] != 0;
+        if (lw <= 0 || lh <= 0 || pw <= 0 || ph <= 0) { std::fclose(f); return nullptr; }
+        size_t n = (size_t)pw * ph;
+        uint16_t* rgb = (uint16_t*)kys_alloc(n * 2);
+        uint8_t* a = has_a ? (uint8_t*)kys_alloc(n) : nullptr;
+        bool ok = rgb && (!has_a || a);
+        if (ok) ok = std::fread(rgb, 2, n, f) == n;
+        if (ok && has_a) ok = std::fread(a, 1, n, f) == n;
         std::fclose(f);
-        if (!ok) { std::free(rgb); std::free(a); SDL_DestroySurface(s); return nullptr; }
-        uint8_t* p = (uint8_t*)s->pixels;
-        for (size_t i = 0; i < n; i++) {
-            int r, g, b; unpack565(rgb[i], r, g, b);
-            uint8_t* o = p + i * 4;
-            o[0] = a ? a[i] : 255; o[1] = (uint8_t)b; o[2] = (uint8_t)g; o[3] = (uint8_t)r;
+        if (!ok) {
+            size_t pt = 0, pl = 0; kys_pool_info(&pt, &pl);
+            if (dbg < 5) { printf("[kys] IMG_Load payload fail %s n=%d pool=%u/%u\n", file, (int)n, (unsigned)pt, (unsigned)pl); dbg++; }
+            kys_free(rgb); kys_free(a); return nullptr;
         }
-        std::free(rgb); std::free(a);
+        // "lazy" surface: w/h = logical size, no pixel buffer (the payload goes
+        // straight into the texture in SDL_CreateTextureFromSurface)
+        SDL_Surface* s = new SDL_Surface();
+        std::memset(s, 0, sizeof(SDL_Surface));
+        s->format = SDL_PIXELFORMAT_RGBA8888; s->refcount = 1;
+        s->w = lw; s->h = lh; s->pitch = 0; s->pixels = nullptr;
+        g_img2_rgb = rgb; g_img2_a = a; g_img2_has_a = has_a;
+        g_img_pw = pw; g_img_ph = ph;
         return s;
     }
     std::fclose(f);

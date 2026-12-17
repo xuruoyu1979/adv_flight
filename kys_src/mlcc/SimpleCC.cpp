@@ -69,6 +69,10 @@ std::string SimpleCC::conv(const std::string& src)
 
 int SimpleCC::init(std::vector<std::string> files)
 {
+    // adv_kys: disabled (the TSPhrases/TSCharacters tries cost >1 MB RAM);
+    // the 4in1 resource pack is traditional Chinese anyway (simplified_chinese=0).
+    (void)files;
+    return 0;
     for (const auto& file : files)
     {
         FILE* fp = fopen(file.c_str(), "rb");

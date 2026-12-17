@@ -51,6 +51,21 @@ extern KyWindow g_window;
 extern KyRenderer g_renderer;
 extern uint16_t g_backbuf[PANEL_W * PANEL_H];
 extern float g_scale;
+extern int g_img_pw, g_img_ph;
+#ifdef __cplusplus
+extern "C" {
+#endif
+void kys_pool_init(size_t bytes);
+void* kys_alloc(size_t n);
+void kys_free(void* p);
+void kys_pool_info(size_t* total, size_t* largest);
+#ifdef __cplusplus
+}
+#endif
+// Pending KYSIMG2 payload (ownership transferred to texture in CreateTextureFromSurface)
+extern void* g_img2_rgb;
+extern void* g_img2_a;
+extern int g_img2_has_a;
 extern char g_error[256];
 
 void set_error(const char* msg);

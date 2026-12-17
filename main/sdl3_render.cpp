@@ -27,18 +27,24 @@ KyTexture* tex_create(int logical_w, int logical_h, bool is_target)
     t->h = logical_h;
     t->pw = std::max(1, (int)std::lround(logical_w * g_scale));
     t->ph = std::max(1, (int)std::lround(logical_h * g_scale));
-    t->rgb = (uint16_t*)std::calloc((size_t)t->pw * t->ph, sizeof(uint16_t));
+    t->rgb = (uint16_t*)kys_alloc((size_t)t->pw * t->ph * sizeof(uint16_t));
+    if (t->rgb) std::memset(t->rgb, 0, (size_t)t->pw * t->ph * sizeof(uint16_t));
     t->has_alpha = false;
     t->is_target = is_target;
-    if (!t->rgb) { delete t; return nullptr; }
+    if (!t->rgb) {
+        extern uint32_t platform_free_heap(void); extern uint32_t platform_largest_free(void);
+        size_t pt = 0, pl = 0; kys_pool_info(&pt, &pl);
+        printf("[kys] tex_create %dx%d (%dx%d) alloc FAIL free=%u largest=%u pool_largest=%u\n", logical_w, logical_h, t->pw, t->ph, (unsigned)platform_free_heap(), (unsigned)platform_largest_free(), (unsigned)pl);
+        delete t; return nullptr;
+    }
     return t;
 }
 
 void tex_free(KyTexture* t)
 {
     if (!t) return;
-    std::free(t->rgb);
-    std::free(t->a);
+    kys_free(t->rgb);
+    kys_free(t->a);
     delete t;
 }
 
@@ -106,14 +112,14 @@ bool SDL_FillSurfaceRect(SDL_Surface* s, const SDL_Rect* rect, Uint32 color)
 
 bool SDL_ReadSurfacePixel(SDL_Surface* s, int x, int y, Uint8* r, Uint8* g, Uint8* b, Uint8* a)
 {
-    if (!s || x < 0 || y < 0 || x >= s->w || y >= s->h) return false;
+    if (!s || !s->pixels || x < 0 || y < 0 || x >= s->w || y >= s->h) return false;
     uint8_t* q = (uint8_t*)s->pixels + (size_t)y * s->pitch + x * 4;
     if (r) *r = q[3]; if (g) *g = q[2]; if (b) *b = q[1]; if (a) *a = q[0];
     return true;
 }
 bool SDL_WriteSurfacePixel(SDL_Surface* s, int x, int y, Uint8 r, Uint8 g, Uint8 b, Uint8 a)
 {
-    if (!s || x < 0 || y < 0 || x >= s->w || y >= s->h) return false;
+    if (!s || !s->pixels || x < 0 || y < 0 || x >= s->w || y >= s->h) return false;
     uint8_t* q = (uint8_t*)s->pixels + (size_t)y * s->pitch + x * 4;
     q[0] = a; q[1] = b; q[2] = g; q[3] = r;
     return true;
@@ -135,23 +141,35 @@ SDL_Texture* SDL_CreateTextureFromSurface(SDL_Renderer* renderer, SDL_Surface* s
 {
     (void)renderer;
     if (!s || s->w <= 0 || s->h <= 0) return nullptr;
+    if (g_img2_rgb) {
+        // KYSIMG2 payload: move the RGB565(+alpha) planes straight into the texture
+        KyTexture* t = new KyTexture();
+        t->format = SDL_PIXELFORMAT_RGBA8888; t->refcount = 1;
+        t->w = s->w; t->h = s->h;
+        t->pw = g_img_pw > 0 ? g_img_pw : (int)std::lround(s->w * g_scale);
+        t->ph = g_img_ph > 0 ? g_img_ph : (int)std::lround(s->h * g_scale);
+        t->rgb = (uint16_t*)g_img2_rgb;
+        t->a = (uint8_t*)g_img2_a;
+        t->has_alpha = g_img2_has_a != 0;
+        g_img2_rgb = nullptr; g_img2_a = nullptr; g_img2_has_a = 0; g_img_pw = g_img_ph = 0;
+        return (SDL_Texture*)t;
+    }
+    if (!s->pixels) return nullptr;
     KyTexture* t = tex_create(s->w, s->h, false);
     if (!t) return nullptr;
     const int pw = t->pw, ph = t->ph;
     uint8_t* src = (uint8_t*)s->pixels;
     const int sw = s->w, sh = s->h, spitch = s->pitch;
-    // detect any non-opaque alpha
     bool any_alpha = false;
     for (int y = 0; y < sh && !any_alpha; y++) {
         uint8_t* row = src + (size_t)y * spitch;
         for (int x = 0; x < sw; x++) { if (row[x * 4] != 255) { any_alpha = true; break; } }
     }
     if (any_alpha) {
-        t->a = (uint8_t*)std::malloc((size_t)pw * ph);
+        t->a = (uint8_t*)kys_alloc((size_t)pw * ph);
         t->has_alpha = true;
         if (!t->a) { tex_free(t); return nullptr; }
     }
-    // downsample box filter
     for (int dy = 0; dy < ph; dy++) {
         int sy0 = (int)((int64_t)dy * sh / ph);
         int sy1 = (int)((int64_t)(dy + 1) * sh / ph);

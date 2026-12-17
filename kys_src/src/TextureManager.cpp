@@ -159,15 +159,9 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
             info_.ext_ = "." + image_ext;
         }
 
-        group_.resize((std::max)(0, max_num + 1));
-        for (int i = 0; i < group_.size(); i++)
-        {
-            group_[i] = new TextureWarpper();
-            group_[i]->dx = 0;
-            group_[i]->dy = 0;
-            group_[i]->group_info_ = &info_;
-            group_[i]->num_ = i;
-        }
+        group_.assign((size_t)(std::max)(0, max_num + 1), nullptr);
+        dx_.assign(group_.size(), 0);
+        dy_.assign(group_.size(), 0);
 
         std::string index_txt;
         if (info_.zip.opened())
@@ -192,10 +186,10 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
                 if (nums.size() >= 3)
                 {
                     int idx = nums[0];
-                    if (idx >= 0 && idx < group_.size())
+                    if (idx >= 0 && idx < (int)group_.size())
                     {
-                        group_[idx]->dx = nums[1];
-                        group_[idx]->dy = nums[2];
+                        dx_[idx] = (int16_t)nums[1];
+                        dy_[idx] = (int16_t)nums[2];
                     }
                 }
             }
@@ -216,8 +210,8 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
             int n = (std::min)(int(group_.size()), int(offset.size() / 2));
             for (int i = 0; i < n; i++)
             {
-                group_[i]->dx = offset[i * 2];
-                group_[i]->dy = offset[i * 2 + 1];
+                dx_[i] = offset[i * 2];
+                dy_[i] = offset[i * 2 + 1];
             }
         }
 
@@ -232,9 +226,10 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
     }
     if (load_all)
     {
-        for (int i = 0; i < group_.size(); i++)
+        for (int i = 0; i < (int)group_.size(); i++)
         {
-            group_[i]->load();
+            auto w = getWrapper(i);
+            if (w) { w->load(); }
         }
     }
 }
@@ -255,6 +250,21 @@ TextureManager::~TextureManager()
     }
 }
 
+TextureWarpper* TextureGroup::getWrapper(int idx)
+{
+    if (idx < 0 || idx >= (int)group_.size()) return nullptr;
+    auto& w = group_[idx];
+    if (!w)
+    {
+        w = new TextureWarpper();
+        w->dx = (idx < (int)dx_.size()) ? dx_[idx] : 0;
+        w->dy = (idx < (int)dy_.size()) ? dy_[idx] : 0;
+        w->group_info_ = &info_;
+        w->num_ = idx;
+    }
+    return w;
+}
+
 TextureWarpper* TextureManager::getTexture(const std::string& path, int num)
 {
     auto p = path_ + path;
@@ -269,8 +279,7 @@ TextureWarpper* TextureManager::getTexture(const std::string& path, int num)
     {
         return nullptr;
     }
-    auto& t = v.group_[num];
-    return t;
+    return v.getWrapper(num);
 }
 
 int TextureManager::getTextureGroupCount(const std::string& path)

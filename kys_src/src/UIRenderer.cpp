@@ -1,5 +1,6 @@
 #include "UIRenderer.h"
 #include "Font.h"
+#include "GameUtil.h"
 #include <algorithm>
 #include <type_traits>
 

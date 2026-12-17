@@ -85,25 +85,48 @@ bool Event::loadEventData()
         talk_contents_.push_back(str);
     }*/
 
-    auto talk_all = filefunc::readFileToString(GameUtil::PATH() + "resource/talkutf8.txt");
-    int index = 0;
-    for (auto& line : strfunc::splitString(talk_all, "\n"))
+    // adv_kys: index the talk lines (offsets only) instead of loading them all.
+    talk_filepath_ = GameUtil::PATH() + "resource/talkutf8.txt";
+    talk_offsets_.clear();
+    talk_count_ = 0;
     {
-        strfunc::replaceAllSubStringRef(line, "\r", "");
-        talk_contents_.push_back(line);
-        talk_to_num_[line] = index;
-        index++;
+        FILE* fp = std::fopen(talk_filepath_.c_str(), "rb");
+        if (fp)
+        {
+            std::fseek(fp, 0, SEEK_END);
+            long fsz = std::ftell(fp);
+            std::fseek(fp, 0, SEEK_SET);
+            talk_offsets_.push_back(0);
+            std::vector<char> buf(4096);
+            long done = 0;
+            while (done < fsz)
+            {
+                size_t n = std::fread(buf.data(), 1, buf.size(), fp);
+                if (n == 0) break;
+                for (size_t i = 0; i < n; i++) { if (buf[i] == '\n') { talk_offsets_.push_back((uint32_t)(done + (long)i + 1)); } }
+                done += (long)n;
+            }
+            std::fclose(fp);
+            // last line without trailing newline still counted
+            if (talk_offsets_.size() >= 2 && talk_offsets_.back() == (uint32_t)fsz) talk_offsets_.pop_back();
+            if (talk_offsets_.size() == 1 && fsz == 0) talk_offsets_.clear();
+            talk_count_ = (int)talk_offsets_.size();
+            talk_offsets_.push_back((uint32_t)fsz); // sentinel = file size
+        }
     }
 
-    //读取事件，全部转为整型
-    auto kdef = GrpIdxFile::getIdxContent(GameUtil::PATH() + "resource/kdef.idx", GameUtil::PATH() + "resource/kdef.grp", &offset, &length);
-    kdef_.resize(length.size());
-    for (int i = 0; i < length.size(); i++)
+    //读取事件，全部转为整型 (kdef only exists for the non-cifa event format)
+    if (filefunc::fileExist(GameUtil::PATH() + "resource/kdef.idx"))
     {
-        kdef_[i].resize(length[i] / sizeof(int16_t), -1);
-        for (int k = 0; k < length[i] / sizeof(int16_t); k++)
+        auto kdef = GrpIdxFile::getIdxContent(GameUtil::PATH() + "resource/kdef.idx", GameUtil::PATH() + "resource/kdef.grp", &offset, &length);
+        kdef_.resize(length.size());
+        for (int i = 0; i < length.size(); i++)
         {
-            kdef_[i][k] = *(int16_t*)(kdef.data() + offset[i] + k * 2);
+            kdef_[i].resize(length[i] / sizeof(int16_t), -1);
+            for (int k = 0; k < length[i] / sizeof(int16_t); k++)
+            {
+                kdef_[i][k] = *(int16_t*)(kdef.data() + offset[i] + k * 2);
+            }
         }
     }
 
@@ -116,6 +139,29 @@ bool Event::loadEventData()
         leave_event_id_.erase(leave_event_id_.begin());
     }
     return false;
+}
+
+std::string Event::getTalkLine(int talk_id)
+{
+    if (talk_id < 0 || talk_id >= talk_count_) return std::string();
+    uint32_t a = talk_offsets_[talk_id], b = talk_offsets_[talk_id + 1];
+    if (b <= a) return std::string();
+    uint32_t len = b - a;
+    if (len && talk_filepath_.size())
+    {
+        FILE* fp = std::fopen(talk_filepath_.c_str(), "rb");
+        if (fp)
+        {
+            std::string s(len, '\0');
+            std::fseek(fp, (long)a, SEEK_SET);
+            size_t got = std::fread(s.data(), 1, len, fp);
+            std::fclose(fp);
+            s.resize(got);
+            while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
+            return s;
+        }
+    }
+    return std::string();
 }
 
 //返回值为是否成功执行事件
@@ -362,11 +408,11 @@ void Event::setUseScript(int u)
 //原对话指令
 void Event::oldTalk(int talk_id, int head_id, int style)
 {
-    if (talk_id < 0 || talk_id >= talk_contents_.size())
+    if (talk_id < 0 || talk_id >= talk_count_)
     {
         return;
     }
-    auto talk_content = talk_contents_[talk_id];
+    auto talk_content = getTalkLine(talk_id);
     newTalk(talk_content, head_id, style, -1);
 }
 
@@ -403,11 +449,7 @@ void Event::newTalk(const std::string& talk_content, int head_id, int style, int
     }
     else
     {
-        if (talk_to_num_.contains(talk_content))
-        {
-            voice = talk_to_num_[talk_content];
-            Audio::getInstance()->playVoice(voice);
-        }
+
     }
     talk->run(false);
 }
@@ -1435,7 +1477,7 @@ void Event::instruct_50e(int code, int e1, int e2, int e3, int e4, int e5, int e
     case 8:    //读对话
         index = e_GetValue(0, e1, e2);
         char_ptr = (char*)&x50[e3];
-        sprintf(char_ptr, "%s", talk_contents_[index].c_str());
+        sprintf(char_ptr, "%s", getTalkLine(index).c_str());
         break;
     case 9:    //格式化字串
         e4 = e_GetValue(0, e1, e4);
