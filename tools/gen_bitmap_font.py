@@ -30,6 +30,7 @@ def main():
         f.write(b'KYSBMF1\0')
         f.write(struct.pack('<HHHHII', CELL, CELL, 13, CELL, len(glyphs), index_off))
         f.write(struct.pack('<I', data_off))
+        f.write(b'\0\0\0\0')   # pad the header to 32 bytes (matches TTF_OpenFont)
         off = data_off
         for cp, data in glyphs:
             f.write(struct.pack('<II', cp, off))

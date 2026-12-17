@@ -66,7 +66,7 @@ void Button::draw()
         }
     }
     if (alpha_ != 255) { alpha = alpha_; }
-    TextureManager::getInstance()->renderTexture(texture_path_, id, x, y, { color, alpha });
+    TextureManager::getInstance()->renderTexture(texture_path_, id, x, y, { color, alpha, zoom_, zoom_ });
 
     if (!text_.empty())
     {

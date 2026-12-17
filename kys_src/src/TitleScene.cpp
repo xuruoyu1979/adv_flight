@@ -49,10 +49,23 @@ TitleScene::TitleScene()
     full_window_ = 1;
     battle_mode_ = GameUtil::getInstance()->getInt("game", "battle_mode");
     menu_ = std::make_shared<Menu>();
-    menu_->setPosition(560, 550);
-    menu_->addChild<Button>(-180, 0)->setTexture("title", 3, 23, 23);
-    menu_->addChild<Button>(20, 0)->setTexture("title", 4, 24, 24);
-    menu_->addChild<Button>(220, 0)->setTexture("title", 6, 26, 26);
+    menu_->setPosition(40, 590);
+    // adv_kys: the original title labels were 26x6 px alpha-mask bitmaps
+    // (title/3,4,6 - illegible on the 240x135 panel). Use the bitmap font
+    // instead so the menu text is readable.
+    {
+        auto mkBtn = [&](int x, const char* label) {
+            auto b = menu_->addChild<Button>(x, 0);
+            b->setText(label);
+            b->setFontSize(36);
+            b->setHaveBox(false);
+            b->setTextColor({ 230, 180, 80, 255 }, { 255, 255, 255, 255 }, { 255, 60, 60, 255 });
+            return b;
+        };
+        mkBtn(0, "重新開始");
+        mkBtn(400, "載入進度");
+        mkBtn(800, "離開遊戲");
+    }
     menu_load_ = std::make_shared<UISave>();
     menu_load_->setPosition(500, 300);
     //render_message_ = 1;
@@ -125,8 +138,9 @@ void TitleScene::dealEvent(EngineEvent& e)
         title_hidden_ = true;
         TextureManager::getInstance()->unloadGroup("title");
         LOG("[kys] after unload title: free={} largest={}\n", kys_heap_free(), kys_heap_largest());
+        Font::getInstance()->clearBuffer();
+        LOG("[kys] after clearBuffer: free={} largest={}\n", kys_heap_free(), kys_heap_largest());
         LOG("[kys] before Save::load(0): free={} largest={}\n", kys_heap_free(), kys_heap_largest());
-        { esp_log_level_set("*", 3); platform_heap_dump(); esp_log_level_set("*", 2); }
         Save::getInstance()->load(0);
         LOG("[kys] after Save::load(0): free={} largest={}\n", kys_heap_free(), kys_heap_largest());
         std::string name;

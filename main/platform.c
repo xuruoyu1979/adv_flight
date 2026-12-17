@@ -178,6 +178,31 @@ void platform_init(void) {
     keyboard_init();
 }
 
+// --- temporary framebuffer dump (base64 over stdout) for remote inspection ---
+int g_fb_dump_req = 0;
+static void fb_dump(uint16_t* px, int w, int h)
+{
+    static const char b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    int n = w * h * 2;
+    const uint8_t* p = (const uint8_t*)px;
+    printf("FBDUMP %d %d %d\n", w, h, n);
+    char out[4096 + 8];
+    int o = 0;
+    for (int i = 0; i < n; i += 3)
+    {
+        uint32_t v = p[i] << 16;
+        if (i + 1 < n) v |= p[i + 1] << 8;
+        if (i + 2 < n) v |= p[i + 2];
+        out[o++] = b64[(v >> 18) & 63];
+        out[o++] = b64[(v >> 12) & 63];
+        out[o++] = (i + 1 < n) ? b64[(v >> 6) & 63] : '=';
+        out[o++] = (i + 2 < n) ? b64[v & 63] : '=';
+        if (o >= 4096) { out[o] = 0; fputs(out, stdout); o = 0; vTaskDelay(1); }
+    }
+    if (o) { out[o] = 0; fputs(out, stdout); }
+    puts("\nFBEND");
+}
+
 // Present a 240x135 framebuffer of RGB565 pixels to the panel (expanding 1px rows to 2px).
 void platform_present(uint16_t* color565, int w, int h) {
     // No separate panel buffer: byte-swap the (little-endian) RGB565 backbuffer
@@ -195,6 +220,7 @@ void platform_present(uint16_t* color565, int w, int h) {
         uint16_t v = color565[i];
         color565[i] = (uint16_t)((v >> 8) | (v << 8));
     }
+    if (g_fb_dump_req) { g_fb_dump_req = 0; fb_dump(color565, w, h); }
 }
 
 uint32_t platform_free_heap(void) {

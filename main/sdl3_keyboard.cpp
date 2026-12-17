@@ -115,99 +115,10 @@ static uint8_t g_empty[64];
 
 void SDL_FlushEvents(Uint32 min, Uint32 max) { (void)min; (void)max; g_events.clear(); }
 bool SDL_PushEvent(SDL_Event* e) { if (e) g_events.push_back(*e); return true; }
+extern "C" int g_fb_dump_req;
 bool SDL_PollEvent(SDL_Event* e)
 {
     if (!e) return false;
-    platform_keyboard_poll();
-    // detect key edges for all raw ids in the ADV key map
-    static const int raw_ids[] = {
-        1, 2, 3, 4, 6, 7, 8, 12, 13, 14, 16, 17, 18, 22, 23, 24, 26, 27, 28, 33,
-        38, 44, 48, 52, 53, 54, 57, 58, 64, 65, 67, 68,
-        // remaining letter/number raw ids: compute from matrix where needed
-    };
-    uint64_t now = 0;
-#ifdef ESP_PLATFORM
-    now = (uint64_t)esp_timer_get_time() / 1000ull;
-#endif
-    // update shift state from raw 7
-    g_shift_state = platform_key_down(7);
-    // scan all 128 raw ids to form key events
-    for (int raw = 0; raw < 128; raw++) {
-        bool down = platform_key_down((uint8_t)raw);
-        bool was = g_prev_down[raw];
-        if (down == was) {
-            if (down && now && now >= g_next_repeat[raw]) {
-                KeyInfo ki = raw_to_key(raw, g_shift_state);
-                if (ki.key) {
-                    SDL_Event ev; std::memset(&ev, 0, sizeof(ev));
-                    ev.type = SDL_EVENT_KEY_DOWN;
-                    ev.key.key = ki.key; ev.key.scancode = (SDL_Scancode)g_scancode_from_key(ki.key);
-                    ev.key.down = true; ev.key.repeat = true;
-                    g_events.push_back(ev);
-                }
-                g_next_repeat[raw] = now + 80;
-            }
-            continue;
-        }
-        g_prev_down[raw] = down;
-        KeyInfo ki = raw_to_key(raw, g_shift_state);
-        if (!ki.key) continue;
-        if (down) {
-            g_events.push_back(SDL_Event());
-            auto& ev = g_events.back(); std::memset(&ev, 0, sizeof(ev));
-            ev.type = SDL_EVENT_KEY_DOWN;
-            ev.key.key = ki.key; ev.key.scancode = (SDL_Scancode)g_scancode_from_key(ki.key);
-            ev.key.down = true;
-            g_keystate[g_scancode_from_key(ki.key) & 511] = true;
-            g_next_repeat[raw] = now + 350;
-            if (g_text_input && ki.text) {
-                // emit text input event after key down
-                SDL_Event te; std::memset(&te, 0, sizeof(te));
-                te.type = SDL_EVENT_TEXT_INPUT;
-                static char textbuf[8];
-                textbuf[0] = ki.text; textbuf[1] = 0;
-                te.text.text = textbuf;
-                g_events.push_back(te);
-            }
-        } else {
-            SDL_Event ev; std::memset(&ev, 0, sizeof(ev));
-            ev.type = SDL_EVENT_KEY_UP;
-            ev.key.key = ki.key; ev.key.scancode = (SDL_Scancode)g_scancode_from_key(ki.key);
-            ev.key.down = false;
-            g_events.push_back(ev);
-            g_keystate[g_scancode_from_key(ki.key) & 511] = false;
-        }
-    }
-    (void)raw_ids; (void)g_events_pumped; (void)g_empty;
-    {
-        static int idle = 0; static int stage = 0; static int presses = 0; static int lastp = -1000;
-        if (g_events.empty()) {
-            idle++;
-            if (idle == 100 && stage == 0) {
-                SDL_Event ev; std::memset(&ev, 0, sizeof(ev));
-                ev.type = SDL_EVENT_KEY_DOWN; ev.key.key = SDLK_RETURN; ev.key.scancode = (SDL_Scancode)g_scancode_from_key(SDLK_RETURN); ev.key.down = true;
-                g_events.push_back(ev); stage = 1;
-                printf("[kys] autotest: ENTER down\n");
-            } else if (idle == 102 && stage == 1) {
-                SDL_Event ev; std::memset(&ev, 0, sizeof(ev));
-                ev.type = SDL_EVENT_KEY_UP; ev.key.key = SDLK_RETURN; ev.key.scancode = (SDL_Scancode)g_scancode_from_key(SDLK_RETURN); ev.key.down = false;
-                g_events.push_back(ev); stage = 2;
-                printf("[kys] autotest: ENTER up\n");
-            } else if (stage >= 2 && presses < 40 && idle > lastp + 8) {
-                lastp = idle; presses++;
-                
-                SDL_Keycode k = SDLK_RETURN;
-                if (presses == 3) k = SDLK_RIGHT;    // RandomRole: 隨機 -> 確定
-                SDL_Event ev; std::memset(&ev, 0, sizeof(ev));
-                ev.type = SDL_EVENT_KEY_DOWN; ev.key.key = k; ev.key.scancode = (SDL_Scancode)g_scancode_from_key(k); ev.key.down = true;
-                g_events.push_back(ev);
-                SDL_Event ev2; std::memset(&ev2, 0, sizeof(ev2));
-                ev2.type = SDL_EVENT_KEY_UP; ev2.key.key = k; ev2.key.scancode = (SDL_Scancode)g_scancode_from_key(k); ev2.key.down = false;
-                g_events.push_back(ev2);
-                printf("[kys] autotest: auto key #%d\n", presses);
-            }
-        }
-    }
     if (g_events.empty()) return false;
     *e = g_events.front();
     g_events.pop_front();

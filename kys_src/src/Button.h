@@ -5,6 +5,7 @@ class Button : public TextBox
 {
     uint8_t alpha_ = 255;
     bool move_on_state_ = true;
+    float zoom_ = 1.0f;
 
 public:
     Button() { resize_with_text_ = true; }
@@ -20,6 +21,7 @@ public:
     int getTexutreID() { return texture_normal_id_; }
 
     void setAlpha(uint8_t alpha) { alpha_ = alpha; }
+    void setZoom(float z) { zoom_ = z; }
     void setMoveOnState(bool move) { move_on_state_ = move; }
 
     int button_id_ = -1;

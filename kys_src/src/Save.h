@@ -33,7 +33,7 @@ public:
     bool save(int num);
 
 public:
-    std::vector<Role>& getRolesMem() { return roles_mem_; }
+    std::deque<Role>& getRolesMem() { return roles_mem_; }
     std::deque<Item>& getItemsMem() { return items_mem_; }
     std::deque<SubMapInfo>& getSubMapInfosMem() { return submap_infos_mem_; }
     std::deque<Magic>& getMagicsMem() { return magics_mem_; }
@@ -56,7 +56,7 @@ private:
     std::vector<int> offset_, length_;
 
     //这里实际保存所有数据
-    std::vector<Role> roles_mem_;
+    std::deque<Role> roles_mem_;
     std::deque<Magic> magics_mem_;
     std::deque<Item> items_mem_;
     std::deque<SubMapInfo> submap_infos_mem_;

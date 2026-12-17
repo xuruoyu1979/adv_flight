@@ -27,7 +27,7 @@ private:
     // adv_kys: bounded glyph texture cache (was an unbounded std::map of maps
     // that grew to tens of KB on the status screen)
     struct GlyphCacheEntry { uint32_t cp = 0; int size = 0; Texture* tex = nullptr; uint32_t age = 0; };
-    static const int GLYPH_CACHE_SIZE = 64;
+    static const int GLYPH_CACHE_SIZE = 24;
     GlyphCacheEntry glyph_cache_[GLYPH_CACHE_SIZE];
     uint32_t glyph_clock_ = 0;
     Texture* getGlyphTexture(uint32_t cp, int size);
@@ -52,6 +52,7 @@ public:
     void clearBuffer();
     int getBufferSize();
     static int getTextDrawSize(const std::string& text);
+    static float textScale() { return 2.0f; }   // adv_kys: text is scaled up so it is readable on 240x135
     void setSimplified(int s) { simplified_ = s; }
     std::string T2S(const std::string& str) { return cct2s_.conv(str); }
 };

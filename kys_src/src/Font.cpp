@@ -77,14 +77,22 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
             line++;
             continue;
         }
-        if (c >= 0xe0)
+        // adv_kys: proper UTF-8 decoding (the original formula produced
+        // values like 0x8babe8 which never matched a glyph codepoint).
+        if (c >= 0xf0 && p + 2 < (int)textp->size())
         {
-            c += (uint8_t)textp->data()[p] * 256 + (uint8_t)textp->data()[p + 1] * 256 * 256;
+            c = ((c & 0x07) << 18) | (((uint8_t)textp->data()[p] & 0x3f) << 12)
+                | (((uint8_t)textp->data()[p + 1] & 0x3f) << 6) | ((uint8_t)textp->data()[p + 2] & 0x3f);
+            p += 3;
+        }
+        else if (c >= 0xe0 && p + 1 < (int)textp->size())
+        {
+            c = ((c & 0x0f) << 12) | (((uint8_t)textp->data()[p] & 0x3f) << 6) | ((uint8_t)textp->data()[p + 1] & 0x3f);
             p += 2;
         }
-        else if (c >= 0xc0)
+        else if (c >= 0xc0 && p < (int)textp->size())
         {
-            c += (uint8_t)textp->data()[p] * 256;
+            c = ((c & 0x1f) << 6) | ((uint8_t)textp->data()[p] & 0x3f);
             p++;
         }
         auto tex = getGlyphTexture(c, size);
@@ -135,10 +143,11 @@ void Font::executeDrawCalls()
 
 void Font::drawWithBox(const std::string& text, int size, int x, int y, Color color, uint8_t alpha, uint8_t alpha_box)
 {
-    auto r = getBoxRect(getTextDrawSize(text), size, x, y);
+    auto r = getBoxRect(getTextDrawSize(text), (int)(size * textScale()), x, y);
     // adv_kys: title/126 is a full-screen 240x135 RGBA panel (97 KB) - too big
-    // to keep in RAM; draw a translucent box instead.
-    UIRenderer::getInstance()->fillColor({ 0, 0, 0, alpha_box }, r.x, r.y, r.w, r.h);
+    // to keep in RAM; draw a light paper-coloured box instead (the default
+    // text colour is dark, so the box has to be light).
+    UIRenderer::getInstance()->fillColor({ 224, 208, 160, alpha_box }, r.x, r.y, r.w, r.h);
     draw(text, size, x, y, color, alpha);
 }
 
@@ -180,7 +189,11 @@ Texture* Font::getGlyphTexture(uint32_t c, int size)
         Engine::getInstance()->destroyTexture(slot->tex);
         slot->tex = nullptr;
     }
-    auto s = std::string((char*)(&c));
+    std::string s;
+    if (c < 0x80) { s.push_back((char)c); }
+    else if (c < 0x800) { s.push_back((char)(0xc0 | (c >> 6))); s.push_back((char)(0x80 | (c & 0x3f))); }
+    else if (c < 0x10000) { s.push_back((char)(0xe0 | (c >> 12))); s.push_back((char)(0x80 | ((c >> 6) & 0x3f))); s.push_back((char)(0x80 | (c & 0x3f))); }
+    else { s.push_back((char)(0xf0 | (c >> 18))); s.push_back((char)(0x80 | ((c >> 12) & 0x3f))); s.push_back((char)(0x80 | ((c >> 6) & 0x3f))); s.push_back((char)(0x80 | (c & 0x3f))); }
     auto fontname = (c < 128) ? fontnamee_ : fontnamec_;
     auto key = fontname + std::to_string(size);
     auto ttf_font = font_buffer_[key];

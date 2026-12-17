@@ -230,7 +230,6 @@ static bool saveRToFile(const std::string& filename)
 void Save::preload()
 {
     // Reserve capacities, but keep the vectors in Save so setAllMem can steal the buffer.
-    roles_mem_.reserve(320);
 }
 
 static bool loadRFromFile(const std::string& filename)

@@ -11,19 +11,40 @@
 #include <string>
 #include <vector>
 
-struct TTF_Font
+// adv_kys: FATFS file handles are expensive (4 KB each, max 4 open files),
+// so all TTF_Font objects share a single cached handle per file instead of
+// keeping one (plus one for the .idx) per font size.
+struct SharedFile
 {
     std::FILE* fp = nullptr;
+    std::string path;
+    std::FILE* get(const std::string& p)
+    {
+        if (fp && path == p) return fp;
+        if (fp) { std::fclose(fp); fp = nullptr; }
+        fp = std::fopen(p.c_str(), "rb");
+        path = p;
+        return fp;
+    }
+    void close() { if (fp) { std::fclose(fp); fp = nullptr; } path.clear(); }
+};
+static SharedFile g_ttf_file, g_idx_file;
+
+struct TTF_Font
+{
+    std::FILE* fp = nullptr;         // (unused; see g_ttf_file)
     int cell_w = 16, cell_h = 16, ascent = 13, line_h = 16;
     uint32_t glyph_count = 0;
     uint32_t index_off = 0, data_off = 0;
-    std::FILE* idxfp = nullptr;      // optional direct codepoint table (65536 x u32)
+    std::FILE* idxfp = nullptr;      // (unused; see g_idx_file)
+    std::string file;                // path to the .ttf (glyph data)
+    std::string idxfile;             // path to the .idx (direct codepoint table)
     float ptsize = 16;
     // adv_kys: the codepoint index stays on SD; read entries on demand
     // (was two std::vector<uint32_t> = 22.6 KB per opened size).
     // tiny glyph cache
     struct Cache { uint32_t cp = 0; uint8_t* bmp = nullptr; };
-    Cache cache[8];
+    Cache cache[2];
 };
 
 static const char BM_MAGIC[8] = { 'K','Y','S','B','M','F','1','\0' };
@@ -37,16 +58,16 @@ void TTF_Quit(void) {}
 TTF_Font* TTF_OpenFont(const char* file, float ptsize)
 {
     if (!file) return nullptr;
-    std::FILE* fp = std::fopen(file, "rb");
+    std::FILE* fp = g_ttf_file.get(file);
     if (!fp) { set_error("font open failed"); return nullptr; }
     uint8_t hdr[32];
     if (std::fread(hdr, 1, 32, fp) != 32 || std::memcmp(hdr, BM_MAGIC, 8) != 0) {
-        std::fclose(fp);
+        g_ttf_file.close();
         set_error("not a bitmap font");
         return nullptr;
     }
     auto* f = new TTF_Font();
-    f->fp = fp;
+    f->file = file;
     f->cell_w = rd16(hdr + 8);
     f->cell_h = rd16(hdr + 10);
     f->ascent = rd16(hdr + 12);
@@ -59,7 +80,7 @@ TTF_Font* TTF_OpenFont(const char* file, float ptsize)
         std::string ip = file;
         if (ip.size() > 4 && ip.compare(ip.size() - 4, 4, ".ttf") == 0) ip = ip.substr(0, ip.size() - 4);
         ip += ".idx";
-        f->idxfp = std::fopen(ip.c_str(), "rb");
+        f->idxfile = ip;
     }
     return f;
 }
@@ -68,8 +89,6 @@ void TTF_CloseFont(TTF_Font* font)
 {
     if (!font) return;
     for (auto& c : font->cache) std::free(c.bmp);
-    if (font->fp) std::fclose(font->fp);
-    if (font->idxfp) std::fclose(font->idxfp);
     delete font;
 }
 
@@ -77,21 +96,28 @@ static const uint8_t* ttf_glyph(TTF_Font* f, uint32_t cp)
 {
     for (auto& c : f->cache) if (c.bmp && c.cp == cp) return c.bmp;
     // binary search
+    std::FILE* fp = g_ttf_file.get(f->file);
+    if (!fp) return nullptr;
     uint32_t off = 0;
-    if (f->idxfp && cp < 65536) {
-        uint8_t t[4];
-        std::fseek(f->idxfp, (long)(cp * 4), SEEK_SET);
-        if (std::fread(t, 1, 4, f->idxfp) != 4) return nullptr;
-        off = rd32(t);
-        if (!off) return nullptr;
-    } else {
+    if (!f->idxfile.empty() && cp < 65536) {
+        std::FILE* ifp = g_idx_file.get(f->idxfile);
+        if (ifp) {
+            uint8_t t[4];
+            std::fseek(ifp, (long)(cp * 4), SEEK_SET);
+            if (std::fread(t, 1, 4, ifp) != 4) return nullptr;
+            off = rd32(t);
+            if (!off) return nullptr;
+            fp = g_ttf_file.get(f->file);   // the shared handle may have been switched? (it isn't; same list)
+        }
+    }
+    if (!off) {
         size_t lo = 0, hi = f->glyph_count;
         bool found = false;
         while (lo < hi) {
             size_t mid = (lo + hi) / 2;
             uint8_t e[8];
-            std::fseek(f->fp, (long)(f->index_off + mid * 8), SEEK_SET);
-            if (std::fread(e, 1, 8, f->fp) != 8) return nullptr;
+            std::fseek(fp, (long)(f->index_off + mid * 8), SEEK_SET);
+            if (std::fread(e, 1, 8, fp) != 8) return nullptr;
             uint32_t mcp = rd32(e);
             if (mcp == cp) { off = rd32(e + 4); found = true; break; }
             if (mcp < cp) lo = mid + 1; else hi = mid;
@@ -99,12 +125,14 @@ static const uint8_t* ttf_glyph(TTF_Font* f, uint32_t cp)
         if (!found) return nullptr;
     }
     {
-        size_t slot = cp & 7;
+        size_t slot = cp & 1;
         auto& c = f->cache[slot];
         if (!c.bmp) c.bmp = (uint8_t*)std::malloc((size_t)f->cell_w * f->cell_h);
         if (!c.bmp) return nullptr;
-        std::fseek(f->fp, (long)off, SEEK_SET);
-        if (std::fread(c.bmp, 1, (size_t)f->cell_w * f->cell_h, f->fp) != (size_t)f->cell_w * f->cell_h) return nullptr;
+        fp = g_ttf_file.get(f->file);
+        if (!fp) return nullptr;
+        std::fseek(fp, (long)off, SEEK_SET);
+        if (std::fread(c.bmp, 1, (size_t)f->cell_w * f->cell_h, fp) != (size_t)f->cell_w * f->cell_h) return nullptr;
         c.cp = cp;
         return c.bmp;
     }

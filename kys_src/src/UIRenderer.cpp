@@ -42,11 +42,9 @@ void UIRenderer::drawTexture(Texture* texture, const Rect& rect, Color color)
     commands_.emplace_back(RawTextureCommand{ texture, rect, color });
 }
 
+
 void UIRenderer::execute()
 {
-    static int cnt = 0;
-    ++cnt;
-    if (cnt <= 3 || (cnt % 20) == 0) { extern double kys_ticks_ms(void); LOG("[kys] UIRenderer#{} commands={} free={} t={:.0f}\n", cnt, commands_.size(), kys_heap_free(), kys_ticks_ms()); }
     executing_ = true;
     auto engine = Engine::getInstance();
     int px, py, pw, ph;
@@ -71,7 +69,9 @@ void UIRenderer::execute()
             using T = std::decay_t<decltype(draw)>;
             if constexpr (std::is_same_v<T, TextCommand>)
             {
-                Font::getInstance()->renderText(draw.text, std::max(1, int(draw.size * sx)),
+                // adv_kys: 1280x720 UI fonts shrink to 0.1875x on the 240x135 panel;
+                // scale text up so it stays readable.
+                Font::getInstance()->renderText(draw.text, std::max(1, int(draw.size * sx * Font::textScale())),
                     px + int(draw.x * sx), py + int(draw.y * sy), draw.color, draw.alpha);
             }
             else if constexpr (std::is_same_v<T, FillCommand>)
