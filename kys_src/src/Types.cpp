@@ -128,7 +128,7 @@ std::vector<Magic*> Role::getLearnedMagics()
 //限制人物的属性
 void Role::limit()
 {
-    auto limit2 = [&](int& v, int v1, int v2)
+    auto limit2 = [&](auto& v, int v1, int v2)
     {
         if (v < v1)
         {
@@ -397,7 +397,7 @@ void Role::levelUp()
     Speed += rand.rand_int(7);
     Defence += rand.rand_int(7);
 
-    auto check_up = [&](int& value, int limit, int max_inc) -> void
+    auto check_up = [&](auto& value, int limit, int max_inc) -> void
     {
         if (value > limit)
         {

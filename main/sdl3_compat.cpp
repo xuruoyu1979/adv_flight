@@ -20,7 +20,7 @@
 
 KyWindow g_window;
 KyRenderer g_renderer;
-uint16_t g_backbuf[PANEL_W * PANEL_H];
+KyTexture* g_main_target = nullptr;
 float g_scale = PANEL_W / 1280.0f;
 char g_error[256] = "";
 static uint64_t g_start_us = 0;

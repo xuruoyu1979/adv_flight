@@ -246,7 +246,7 @@ public:
     virtual void showNumberAnimation(
         int delay = animation_delay_,                                       // 跑几次
         bool floating = true,                                               // 文字是否悬浮
-        const std::vector<std::pair<int&, int>>& animated_changes = {});    // 是否渐变某些变量
+        const std::vector<std::pair<int16_t&, int>>& animated_changes = {});    // 是否渐变某些变量
 
     virtual void renderExtraRoleInfo(Role* r, int x, int y);    // 在人物上，显示血条等
     virtual void renderShieldInfo(Role* r, int hp_x, int hp_y, int hp_max_w, double alpha);

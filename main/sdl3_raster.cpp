@@ -17,7 +17,8 @@ struct TargetView
 static TargetView get_target(KyTexture* t)
 {
     if (t) return { t->rgb, t->a, t->pw, t->ph };
-    return { g_backbuf, nullptr, PANEL_W, PANEL_H };
+    if (g_main_target) return { g_main_target->rgb, g_main_target->a, g_main_target->pw, g_main_target->ph };
+    return { nullptr, nullptr, 0, 0 };
 }
 
 static inline void blend_pixel(uint16_t* dst, int r, int g, int b, int sa, uint32_t blend)
@@ -169,6 +170,7 @@ void renderer_draw_quad(KyTexture* tex, const float dst[4][2], const float uv[4]
 void renderer_fill_rect_color(float x, float y, float w, float h, int r, int g, int b, int a, uint32_t blend)
 {
     TargetView tv = get_target(g_renderer.target);
+    if (!tv.rgb) return;
     int px0 = (int)std::lround(x * g_scale), py0 = (int)std::lround(y * g_scale);
     int px1 = (int)std::lround((x + w) * g_scale), py1 = (int)std::lround((y + h) * g_scale);
     if (px0 < 0) px0 = 0; if (py0 < 0) py0 = 0;
@@ -187,9 +189,8 @@ void renderer_fill_rect(int x, int y, int w, int h, uint32_t blend)
 
 void renderer_present(void)
 {
-    static int pc = 0;
-    pc++;
-    platform_present(g_backbuf, PANEL_W, PANEL_H);
+    if (!g_main_target || !g_main_target->rgb) return;
+    platform_present(g_main_target->rgb, g_main_target->pw, g_main_target->ph);
 }
 
 void blit_scaled_tv(KyTexture* src, int dx0, int dy0, int dw, int dh,
@@ -197,6 +198,7 @@ void blit_scaled_tv(KyTexture* src, int dx0, int dy0, int dw, int dh,
                     float cr, float cg, float cb, float ca, uint32_t blend)
 {
     TargetView tv = get_target(g_renderer.target);
+    if (!tv.rgb) return;
     blit_scaled(tv, src, dx0, dy0, dw, dh, sx0, sy0, sx1, sy1, cr, cg, cb, ca, blend);
 }
 
@@ -204,5 +206,6 @@ void raster_tri_public(KyTexture* src, const float p[3][2], const float uv[3][2]
                        uint32_t blend, float tr, float tg, float tb, float ta)
 {
     TargetView tv = get_target(g_renderer.target);
+    if (!tv.rgb) return;
     raster_tri(tv, src, p, uv, col, blend, tr, tg, tb, ta);
 }

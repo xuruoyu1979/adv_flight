@@ -218,6 +218,7 @@ public:
 
 public:
     void runSql(const std::string& cmd) {}
+    static void setSubMapDataFiles(const std::string& layers, const std::string& events);
 
     void setZipSave(int v)
     {

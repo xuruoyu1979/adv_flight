@@ -135,28 +135,27 @@ using OT = OperationType_t;
 struct RoleSave
 {
 public:
-    int ID;
-    int HeadID, IncLife, UnUse;
-    char Name_hold[20], Nick_hold[20];    //占位
-    int Sexual;                   //性别 0-男 1 女 2 其他
-    int Level;
+    int16_t ID;
+    int16_t HeadID, IncLife, UnUse;
+    int16_t Sexual;                   //性别 0-男 1 女 2 其他
+    int16_t Level;
     int Exp;
-    int HP, MaxHP, Hurt, Poison, PhysicalPower;
+    int16_t HP, MaxHP, Hurt, Poison, PhysicalPower;
     int ExpForMakeItem;
-    int Equip0, Equip1;
+    int16_t Equip0, Equip1;
     //int Frame[15];    //动作帧数，改为不在此处保存，故实际无用，另外延迟帧数对效果几乎无影响，废弃
-    int EquipMagic[4];     //装备武学
-    int EquipMagic2[4];    //装备被动武学
-    int EquipItem;         //装备物品
-    int Frame[6];          //帧数，现仅用于占位
-    int MPType, MP, MaxMP;
-    int Attack, Speed, Defence, Medicine, UsePoison, Detoxification, AntiPoison, Fist, Sword, Knife, Unusual, HiddenWeapon;
-    int Knowledge, Morality, AttackWithPoison, AttackTwice, Fame, IQ;
-    int PracticeItem;
+    int16_t EquipMagic[4];     //装备武学
+    int16_t EquipMagic2[4];    //装备被动武学
+    int16_t EquipItem;         //装备物品
+    int16_t Frame[6];          //帧数，现仅用于占位
+    int16_t MPType, MP, MaxMP;
+    int16_t Attack, Speed, Defence, Medicine, UsePoison, Detoxification, AntiPoison, Fist, Sword, Knife, Unusual, HiddenWeapon;
+    int16_t Knowledge, Morality, AttackWithPoison, AttackTwice, Fame, IQ;
+    int16_t PracticeItem;
     int ExpForItem;
-    int MagicID[ROLE_MAGIC_COUNT], MagicLevel[ROLE_MAGIC_COUNT];
-    int TakingItem[ROLE_TAKING_ITEM_COUNT], TakingItemCount[ROLE_TAKING_ITEM_COUNT];
-    int InternalID[ROLE_INTERNAL_COUNT], InternalLevel[ROLE_INTERNAL_COUNT];
+    int16_t MagicID[ROLE_MAGIC_COUNT], MagicLevel[ROLE_MAGIC_COUNT];
+    int16_t TakingItem[ROLE_TAKING_ITEM_COUNT], TakingItemCount[ROLE_TAKING_ITEM_COUNT];
+    int16_t InternalID[ROLE_INTERNAL_COUNT], InternalLevel[ROLE_INTERNAL_COUNT];
     std::string Name, Nick;
 };
 
@@ -164,18 +163,18 @@ public:
 struct Role : public RoleSave
 {
 public:
-    int Team = 0;
-    int FaceTowards = 0, Dead = 0, Step = 0;
-    int Pic = 0, BattleSpeed = 0;
+    int16_t Team = 0;
+    int16_t FaceTowards = 0, Dead = 0, Step = 0;
+    int16_t Pic = 0, BattleSpeed = 0;
     int ExpGot = 0, Auto = 0;
-    int FightFrame[5] = { -1 };
-    int FightingFrame = 0;
-    int Moved = 0, Acted = 0;
-    int ActTeam = 0;    //选择行动阵营 0-我方，1-非我方，画效果层时有效
+    int16_t FightFrame[5] = { -1 };
+    int16_t FightingFrame = 0;
+    int16_t Moved = 0, Acted = 0;
+    int16_t ActTeam = 0;    //选择行动阵营 0-我方，1-非我方，画效果层时有效
 
-    int SelectedMagic = -1;
+    int16_t SelectedMagic = -1;
 
-    int Progress = 0;
+    int16_t Progress = 0;
 
     struct ShowString
     {
@@ -186,16 +185,16 @@ public:
 
         std::string Text;
         Color_t Color;
-        int Size = 0;
+        int16_t Size = 0;
     };
 
     //显示文字效果使用
     struct ActionShowInfo
     {
         std::vector<ShowString> ShowStrings;
-        int BattleHurt = 0;
-        int ProgressChange = 0;
-        int Effect = -1;
+        int16_t BattleHurt = 0;
+        int16_t ProgressChange = 0;
+        int16_t Effect = -1;
 
         ActionShowInfo()
         {
@@ -214,8 +213,8 @@ public:
     ActionShowInfo Show;
 
 private:
-    int X_ = 0, Y_ = 0;
-    int prevX_ = 0, prevY_ = 0;
+    int16_t X_ = 0, Y_ = 0;
+    int16_t prevX_ = 0, prevY_ = 0;
 
 public:
     MapSquare<Role*>* position_layer_ = nullptr;
@@ -261,7 +260,7 @@ public:
 
     bool isAuto() { return Auto != 0 || Team != 0; }
 
-    void addShowString(std::string text, ShowString::Color_t color = { 255, 255, 255, 255 }, int size = 28) { Show.ShowStrings.push_back({ text, color, size }); }
+    void addShowString(std::string text, ShowString::Color_t color = { 255, 255, 255, 255 }, int size = 28) { Show.ShowStrings.push_back({ text, color, (int16_t)size }); }
 
     void clearShowStrings() { Show.ShowStrings.clear(); }
 
@@ -296,23 +295,23 @@ public:
     int usePoison(Role* r2);
 
 public:
-    int AI_Action = 0;
-    int AI_MoveX = 0, AI_MoveY = 0;
-    int AI_ActionX = 0, AI_ActionY = 0;
+    int16_t AI_Action = 0;
+    int16_t AI_MoveX = 0, AI_MoveY = 0;
+    int16_t AI_ActionX = 0, AI_ActionY = 0;
     Magic* AI_Magic = nullptr;
     Item* AI_Item = nullptr;
 
 public:
-    int Network_Action = 0;
-    int Network_MoveX = 0;
-    int Network_MoveY = 0;
-    int Network_ActionX = 0;
-    int Network_ActionY = 0;
-    Magic* Network_Magic = nullptr;
-    Item* Network_Item = nullptr;
 
 public:
-    int RealID = -1;
+    int16_t Network_Action = 0;
+    int16_t Network_MoveX = 0;
+    int16_t Network_MoveY = 0;
+    int16_t Network_ActionX = 0;
+    int16_t Network_ActionY = 0;
+    Magic* Network_Magic = nullptr;
+    Item* Network_Item = nullptr;
+    int16_t RealID = -1;
     bool Networked = false;
     bool Competing = false;
 
@@ -322,30 +321,30 @@ public:
     //以下用于一些被动移动的计算，例如闪身，击退等，主动移动可以直接修改坐标
     Pointf Velocity;        //指该质点的速度，每帧据此计算坐标
     Pointf Acceleration;    //加速度
-    int HurtFrame = 0;      //正在受到伤害
-    int CoolDown = 0;       //冷却
-    int Attention = 0;      //出场
-    int Invincible = 0;     //无敌时间
-    int Frozen = 0;         //静止时间
-    int Shake = 0;          //震动时间
+    int16_t HurtFrame = 0;      //正在受到伤害
+    int16_t CoolDown = 0;       //冷却
+    int16_t Attention = 0;      //出场
+    int16_t Invincible = 0;     //无敌时间
+    int16_t Frozen = 0;         //静止时间
+    int16_t Shake = 0;          //震动时间
 
-    int HaveAction = 0;        //开始行动
-    int ActType = -1;          //医拳剑刀特
-    int ActFrame = 0;          //行动帧数
-    int PreActTimer = 0;       //上次行动的时间
-    int OperationType = -1;    //0-点攻击，1-面攻击，2-远程，3-闪身， 4-物品，5-防御
-    int OperationCount = 0;    //使用同一攻击的计数
-    int HurtThisFrame = 0;     //一帧内受到伤害累积
-    int FindingWay = 0;        //ai正在找路
+    int16_t HaveAction = 0;        //开始行动
+    int16_t ActType = -1;          //医拳剑刀特
+    int16_t ActFrame = 0;          //行动帧数
+    int16_t PreActTimer = 0;       //上次行动的时间
+    int16_t OperationType = -1;    //0-点攻击，1-面攻击，2-远程，3-闪身， 4-物品，5-防御
+    int16_t OperationCount = 0;    //使用同一攻击的计数
+    int16_t HurtThisFrame = 0;     //一帧内受到伤害累积
+    int16_t FindingWay = 0;        //ai正在找路
 
     double Posture = 0;    //架势，用于格挡崩防等
-    int Breathless = 0;    //气绝
+    int16_t Breathless = 0;    //气绝
     Magic* UsingMagic = nullptr;
     Item* UsingItem = nullptr;
 
-    int WalkingStep = 0;    //行走步数，在不行动且有位移时会增加
+    int16_t WalkingStep = 0;    //行走步数，在不行动且有位移时会增加
 
-    int Sheild = 0;    //被攻击或格挡会掉盾，盾为0时才会掉血
+    int16_t Sheild = 0;    //被攻击或格挡会掉盾，盾为0时才会掉血
 
 public:
     static Role* getMaxValue()
@@ -368,19 +367,17 @@ public:
 //存档中的物品数据
 struct ItemSave
 {
-    int ID;    
-    char Name_hold[80];
-    char Introduction_hold[60];
-    int MagicID, HiddenWeaponEffectID, User, EquipType, ShowIntroduction;
-    int ItemType;    //0剧情，1装备，2秘笈，3药品，4暗器
-    int UnKnown5, UnKnown6, UnKnown7;
-    int AddHP, AddMaxHP, AddPoison, AddPhysicalPower, ChangeMPType, AddMP, AddMaxMP;
-    int AddAttack, AddSpeed, AddDefence, AddMedicine, AddUsePoison, AddDetoxification, AddAntiPoison;
-    int AddFist, AddSword, AddKnife, AddUnusual, AddHiddenWeapon, AddKnowledge, AddMorality, AddAttackTwice, AddAttackWithPoison;
-    int OnlySuitableRole, NeedMPType, NeedMP, NeedAttack, NeedSpeed, NeedUsePoison, NeedMedicine, NeedDetoxification;
-    int NeedFist, NeedSword, NeedKnife, NeedUnusual, NeedHiddenWeapon, NeedIQ;
+    int16_t ID;    
+    int16_t MagicID, HiddenWeaponEffectID, User, EquipType, ShowIntroduction;
+    int16_t ItemType;    //0剧情，1装备，2秘笈，3药品，4暗器
+    int16_t UnKnown5, UnKnown6, UnKnown7;
+    int16_t AddHP, AddMaxHP, AddPoison, AddPhysicalPower, ChangeMPType, AddMP, AddMaxMP;
+    int16_t AddAttack, AddSpeed, AddDefence, AddMedicine, AddUsePoison, AddDetoxification, AddAntiPoison;
+    int16_t AddFist, AddSword, AddKnife, AddUnusual, AddHiddenWeapon, AddKnowledge, AddMorality, AddAttackTwice, AddAttackWithPoison;
+    int16_t OnlySuitableRole, NeedMPType, NeedMP, NeedAttack, NeedSpeed, NeedUsePoison, NeedMedicine, NeedDetoxification;
+    int16_t NeedFist, NeedSword, NeedKnife, NeedUnusual, NeedHiddenWeapon, NeedIQ;
     int NeedExp, NeedExpForMakeItem, NeedMaterial;
-    int MakeItem[5], MakeItemCount[5];
+    int16_t MakeItem[5], MakeItemCount[5];
     std::string Name;
     std::string Introduction;
 };
@@ -400,16 +397,15 @@ public:
 //存档中的武学数据（无适合对应翻译，而且武侠小说中的武学近于魔法，暂且如此）
 struct MagicSave
 {
-    int ID;
-    char Name_hold[20];
-    int Unknown[5];
-    int SoundID;
-    int MagicType;    //1-拳，2-剑，3-刀，4-特殊
-    int EffectID;
-    int HurtType;          //0-普通，1-吸取MP
-    int AttackAreaType;    //0-点，1-线，2-十字，3-面
-    int NeedMP, WithPoison;
-    int Attack[10], SelectDistance[10], AttackDistance[10], AddMP[10], HurtMP[10];
+    int16_t ID;
+    int16_t Unknown[5];
+    int16_t SoundID;
+    int16_t MagicType;    //1-拳，2-剑，3-刀，4-特殊
+    int16_t EffectID;
+    int16_t HurtType;          //0-普通，1-吸取MP
+    int16_t AttackAreaType;    //0-点，1-线，2-十字，3-面
+    int16_t NeedMP, WithPoison;
+    int16_t Attack[10], SelectDistance[10], AttackDistance[10], AddMP[10], HurtMP[10];
     std::string Name;
 };
 
@@ -424,14 +420,13 @@ struct Magic : MagicSave
 //约定：Scene表示游戏中运行的某个Element实例，而Map表示存储的数据
 struct SubMapInfoSave
 {
-    int ID;
-    char Name_hold[20];
-    int ExitMusic, EntranceMusic;
-    int JumpSubMap, EntranceCondition;
-    int MainEntranceX1, MainEntranceY1, MainEntranceX2, MainEntranceY2;
-    int EntranceX, EntranceY;
-    int ExitX[3], ExitY[3];
-    int JumpX, JumpY, JumpReturnX, JumpReturnY;
+    int16_t ID;
+    int16_t ExitMusic, EntranceMusic;
+    int16_t JumpSubMap, EntranceCondition;
+    int16_t MainEntranceX1, MainEntranceY1, MainEntranceX2, MainEntranceY2;
+    int16_t EntranceX, EntranceY;
+    int16_t ExitX[3], ExitY[3];
+    int16_t JumpX, JumpY, JumpReturnX, JumpReturnY;
     std::string Name;
 };
 
@@ -463,9 +458,18 @@ public:
 struct SubMapInfo : public SubMapInfoSave
 {
 public:
+    // adv_kys: layer/event data is not resident; it is fetched from SD into a
+    // shared cache slot on demand (see Save::ensureSubMapLoaded).
+    int16_t fileSlot_ = -1;
+    void ensureLoaded();
+    static MAP_INT*& cacheLayers();
+    static SubMapEvent*& cacheEvents();
+    static int16_t& cacheSlot();
+
     MAP_INT& LayerData(int layer, int x, int y)
     {
-        return layer_data_[layer][x + y * SUBMAP_COORD_COUNT];
+        ensureLoaded();
+        return cacheLayers()[layer * SUBMAP_COORD_COUNT * SUBMAP_COORD_COUNT + x + y * SUBMAP_COORD_COUNT];
     }
 
     MAP_INT& Earth(int x, int y)
@@ -510,12 +514,9 @@ public:
         {
             return nullptr;
         }
-        return &events_[i];
+        ensureLoaded();
+        return &cacheEvents()[i];
     }
-
-private:
-    MAP_INT layer_data_[SUBMAP_LAYER_COUNT][SUBMAP_COORD_COUNT * SUBMAP_COORD_COUNT];
-    SubMapEvent events_[SUBMAP_EVENT_COUNT];
 };
 
 //存档中的商店数据

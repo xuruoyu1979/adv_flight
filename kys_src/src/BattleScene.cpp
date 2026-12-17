@@ -966,7 +966,7 @@ void BattleScene::setRoleInitState(Role* r)
     if (network_ || r->Team == 1)
     {
         // 联网，或者敌方都有回复状态的优待
-        r->PhysicalPower = (std::max)(r->PhysicalPower, 90);
+        r->PhysicalPower = (std::max)((int)r->PhysicalPower, 90);
         r->HP = r->MaxHP;
         r->MP = r->MaxMP;
         r->Poison = 0;
@@ -1745,7 +1745,7 @@ void BattleScene::actUseMagicSub(Role* r, Magic* magic)
                     {
                         continue;
                     }
-                    int shield_used = (std::min)(r2->Sheild, shield_count);
+                    int shield_used = (std::min)((int)r2->Sheild, shield_count);
                     r2->Sheild -= shield_used;
                     shield_count -= shield_used;
                     if (r2->Sheild > 0)
@@ -1778,7 +1778,7 @@ void BattleScene::actUseMagicSub(Role* r, Magic* magic)
             }
 
             // 渐变效果
-            std::vector<std::pair<int&, int>> animated_changes;
+            std::vector<std::pair<int16_t&, int>> animated_changes;
             for (int j = 0; j < multi_shows[i].size(); j++)
             {
                 // 读取保存的文字动画数据
@@ -1974,7 +1974,7 @@ void BattleScene::actUseHiddenWeapon(Role* r)
                     r2->Sheild--;
                     r2->Show.clear();
                 }
-                std::vector<std::pair<int&, int>> animated_changes;
+                std::vector<std::pair<int16_t&, int>> animated_changes;
                 if (r2)
                 {
                     animated_changes.emplace_back(r2->HP, -r2->Show.BattleHurt);
@@ -2599,7 +2599,7 @@ void BattleScene::blockAnimation(Role* attacker, const std::vector<Role*>& roles
             int frame_count = 1;
             if (r->ActType >= 0)
             {
-                frame_count = (std::max)(1, r->FightFrame[r->ActType]);
+                frame_count = (std::max)(1, (int)r->FightFrame[r->ActType]);
             }
             r->ActFrame = frame % frame_count;
         }
@@ -2635,7 +2635,7 @@ void BattleScene::blockAnimation(Role* attacker, const std::vector<Role*>& roles
             int frame_count = 1;
             if (r->ActType >= 0)
             {
-                frame_count = (std::max)(1, r->FightFrame[r->ActType]);
+                frame_count = (std::max)(1, (int)r->FightFrame[r->ActType]);
             }
             r->ActFrame = frame % frame_count;
         }
@@ -2647,7 +2647,7 @@ void BattleScene::blockAnimation(Role* attacker, const std::vector<Role*>& roles
         {
             if (r->ActType >= 0)
             {
-                int role_frame_count = (std::max)(1, r->FightFrame[r->ActType]);
+                int role_frame_count = (std::max)(1, (int)r->FightFrame[r->ActType]);
                 r->ActFrame = frame * role_frame_count / attack_frames;
             }
         }
@@ -2751,7 +2751,7 @@ void BattleScene::attackTimingSuccessAnimation(Role* attacker, Magic* magic, con
             dy = 1;
         }
         block_role_offsets_[attacker] = { int(dx / length * back_dis * progress), int(dy / length * back_dis * progress) };
-        int frame_count = act_type >= 0 ? (std::max)(1, attacker->FightFrame[act_type]) : 1;
+        int frame_count = act_type >= 0 ? (std::max)(1, (int)attacker->FightFrame[act_type]) : 1;
         attacker->ActFrame = frame % frame_count;
         drawAndPresent(1);
     }
@@ -2775,7 +2775,7 @@ void BattleScene::attackTimingSuccessAnimation(Role* attacker, Magic* magic, con
         int target_x = int(dx / length * rush_dis);
         int target_y = int(dy / length * rush_dis);
         block_role_offsets_[attacker] = { int(back_x + (target_x - back_x) * progress), int(back_y + (target_y - back_y) * progress) };
-        int frame_count = act_type >= 0 ? (std::max)(1, attacker->FightFrame[act_type]) : 1;
+        int frame_count = act_type >= 0 ? (std::max)(1, (int)attacker->FightFrame[act_type]) : 1;
         attacker->ActFrame = frame % frame_count;
         drawAndPresent(1);
     }
@@ -2790,7 +2790,7 @@ void BattleScene::attackTimingSuccessAnimation(Role* attacker, Magic* magic, con
         }
         if (act_type >= 0)
         {
-            int role_frame_count = (std::max)(1, attacker->FightFrame[act_type]);
+            int role_frame_count = (std::max)(1, (int)attacker->FightFrame[act_type]);
             attacker->ActFrame = frame * role_frame_count / effect_frames;
         }
         layer_magic_overlay_ = { magic, frame, effect_frames };
@@ -3015,7 +3015,7 @@ void BattleScene::showMagicName(std::string name)
 // floating: 数字是否漂浮
 // std::vector<std::pair<int&, int>> 渐变
 // first为渐变对象，second为渐变数值
-void BattleScene::showNumberAnimation(int delay, bool floating, const std::vector<std::pair<int&, int>>& animated_changes)
+void BattleScene::showNumberAnimation(int delay, bool floating, const std::vector<std::pair<int16_t&, int>>& animated_changes)
 {
     //判断是否有需要显示的数字
     bool need_show = false;

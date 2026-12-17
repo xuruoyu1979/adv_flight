@@ -404,7 +404,8 @@ public:
             {
                 if (info.type == 0)
                 {
-                    int v = *(const int*)((const char*)&d + info.offset);
+                    int v = (info.length == 2) ? (int)*(const int16_t*)((const char*)&d + info.offset)
+                                               : *(const int*)((const char*)&d + info.offset);
                     std::fwrite(&v, 4, 1, f);
                 }
                 else
@@ -425,6 +426,7 @@ public:
         uint32_t n = 0;
         if (std::fread(&n, 4, 1, f) != 1) { return false; }
         if (n > 20000) { return false; }
+        if (data.size() < n) { data.reserve(n); }
         for (uint32_t i = 0; i < n; i++)
         {
             if (i >= (uint32_t)data.size()) { data.emplace_back(); }
@@ -435,7 +437,8 @@ public:
                 {
                     int v = 0;
                     if (std::fread(&v, 4, 1, f) != 1) { return false; }
-                    *(int*)((char*)&d + info.offset) = v;
+                    if (info.length == 2) { *(int16_t*)((char*)&d + info.offset) = (int16_t)v; }
+                    else { *(int*)((char*)&d + info.offset) = v; }
                 }
                 else
                 {

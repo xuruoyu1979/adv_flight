@@ -49,7 +49,10 @@ static inline KyIOStream* KIO(SDL_IOStream* s) { return (KyIOStream*)s; }
 
 extern KyWindow g_window;
 extern KyRenderer g_renderer;
-extern uint16_t g_backbuf[PANEL_W * PANEL_H];
+// The main render target also acts as the on-screen backbuffer (no separate
+// framebuffer is kept). Set when SDL_CreateTexture() is called with a target
+// texture matching the window size.
+extern KyTexture* g_main_target;
 extern float g_scale;
 extern int g_img_pw, g_img_ph;
 #ifdef __cplusplus

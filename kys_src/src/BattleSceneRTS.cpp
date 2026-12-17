@@ -1758,7 +1758,7 @@ void BattleSceneRTS::renderExtraRoleInfo(Role* r, int x, int y)
     int hp_x = x - hp_max_w / 2;
     int hp_y = y - int(r->Pos.z) - 60 * tile_scale;
     int hp_h = 3 * tile_scale;
-    const double perc = std::clamp(double(r->HP) / (std::max)(1, r->MaxHP), 0.0, 1.0);
+    const double perc = std::clamp(double(r->HP) / (std::max)(1, (int)r->MaxHP), 0.0, 1.0);
     double alpha = 1;
     if (r->HP <= 0)
     {
@@ -1792,13 +1792,13 @@ void BattleSceneRTS::setRoleInitState(Role* r)
     {
         r->HP = r->MaxHP;
         r->MP = r->MaxMP;
-        r->PhysicalPower = (std::max)(r->PhysicalPower, 90);
+        r->PhysicalPower = (std::max)((int)r->PhysicalPower, 90);
     }
     else
     {
         r->HP = r->MaxHP;
         r->MP = r->MaxMP;
-        r->PhysicalPower = (std::max)(r->PhysicalPower, 90);
+        r->PhysicalPower = (std::max)((int)r->PhysicalPower, 90);
     }
 
     auto p = pos45To90(r->X(), r->Y());

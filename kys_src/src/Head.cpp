@@ -191,7 +191,7 @@ void Head::draw()
             font->draw("自動", 15, x_ + 10, y_ + 40, white);
         }
     }
-    HP_ = std::max(HP_ - 1 - role_->MaxHP / 1000, role_->HP);
-    MP_ = std::max(MP_ - 1 - role_->MaxMP / 1000, role_->MP);
-    PhysicalPower_ = std::max(PhysicalPower_ - 1, role_->PhysicalPower);
+    HP_ = std::max(HP_ - 1 - (int)role_->MaxHP / 1000, (int)role_->HP);
+    MP_ = std::max(MP_ - 1 - (int)role_->MaxMP / 1000, (int)role_->MP);
+    PhysicalPower_ = std::max(PhysicalPower_ - 1, (int)role_->PhysicalPower);
 }

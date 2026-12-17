@@ -61,6 +61,63 @@ void Save::updateAllPtrVector()
 // 图层/事件数据沿用 allsin.grp/alldef.grp（或 zip 内的 s1.grp/d1.grp）。
 static const char kAdvSaveMagic[8] = { 'K','Y','S','A','D','V','0','1' };
 
+// --- on-demand submap layer/event data (one shared 53.5 KB cache slot) ---
+static MAP_INT* g_sm_layers = nullptr;
+static SubMapEvent* g_sm_events = nullptr;
+static int16_t g_sm_slot = -1;
+static std::string g_layers_path, g_events_path;
+
+MAP_INT*& SubMapInfo::cacheLayers() { return g_sm_layers; }
+SubMapEvent*& SubMapInfo::cacheEvents() { return g_sm_events; }
+int16_t& SubMapInfo::cacheSlot() { return g_sm_slot; }
+
+static bool loadSubMapSlot(int slot)
+{
+    if (slot < 0) return false;
+    if (!g_sm_layers) g_sm_layers = (MAP_INT*)std::malloc(sizeof(MAP_INT) * SUBMAP_LAYER_COUNT * SUBMAP_COORD_COUNT * SUBMAP_COORD_COUNT);
+    if (!g_sm_events) g_sm_events = (SubMapEvent*)std::malloc(sizeof(SubMapEvent) * SUBMAP_EVENT_COUNT);
+    if (!g_sm_layers || !g_sm_events) return false;
+    bool ok = false;
+    FILE* f = g_layers_path.empty() ? nullptr : std::fopen(g_layers_path.c_str(), "rb");
+    if (f)
+    {
+        long off = (long)slot * (long)(sizeof(MAP_INT) * SUBMAP_LAYER_COUNT * SUBMAP_COORD_COUNT * SUBMAP_COORD_COUNT);
+        std::fseek(f, off, SEEK_SET);
+        ok = std::fread(g_sm_layers, 1, sizeof(MAP_INT) * SUBMAP_LAYER_COUNT * SUBMAP_COORD_COUNT * SUBMAP_COORD_COUNT, f) > 0;
+        std::fclose(f);
+    }
+    if (!ok) std::memset(g_sm_layers, 0, sizeof(MAP_INT) * SUBMAP_LAYER_COUNT * SUBMAP_COORD_COUNT * SUBMAP_COORD_COUNT);
+    ok = false;
+    f = g_events_path.empty() ? nullptr : std::fopen(g_events_path.c_str(), "rb");
+    if (f)
+    {
+        long off = (long)slot * (long)(sizeof(SubMapEvent) * SUBMAP_EVENT_COUNT);
+        std::fseek(f, off, SEEK_SET);
+        ok = std::fread(g_sm_events, 1, sizeof(SubMapEvent) * SUBMAP_EVENT_COUNT, f) > 0;
+        std::fclose(f);
+    }
+    if (!ok) std::memset(g_sm_events, 0, sizeof(SubMapEvent) * SUBMAP_EVENT_COUNT);
+    g_sm_slot = (int16_t)slot;
+    return true;
+}
+
+void SubMapInfo::ensureLoaded()
+{
+    if (g_sm_slot == fileSlot_) return;
+    loadSubMapSlot(fileSlot_);
+}
+
+void Save::setSubMapDataFiles(const std::string& layers, const std::string& events)
+{
+    if (g_layers_path != layers || g_events_path != events)
+    {
+        g_layers_path = layers;
+        g_events_path = events;
+        g_sm_slot = -1;
+    }
+}
+
+
 static void writeBinPOD(std::FILE* f, const void* p, size_t n) { std::fwrite(p, 1, n, f); }
 static bool readBinPOD(std::FILE* f, void* p, size_t n) { return std::fread(p, 1, n, f) == n; }
 
@@ -155,27 +212,13 @@ bool Save::load(int num)
     if (!ok) { return false; }
     updateAllPtrVector();
 
-    // S/D 图层与事件数据
+    // S/D 图层与事件数据: keep on SD, loaded on demand per submap (adv_kys)
     auto submap_count = submap_infos_.size();
-    std::vector<char> sdata(submap_count * sdata_length_);
-    std::vector<char> ddata(submap_count * ddata_length_);
-    if (zip.opened())
+    for (int i = 0; i < (int)submap_infos_mem_.size(); i++)
     {
-        zip.readFileToBuffer("s1.grp", sdata);
-        zip.readFileToBuffer("d1.grp", ddata);
+        submap_infos_mem_[i].fileSlot_ = (int16_t)(submap_infos_mem_[i].ID >= 0 ? submap_infos_mem_[i].ID : i);
     }
-    else
-    {
-        GrpIdxFile::readFile(slot->layers(), sdata.data(), submap_count * sdata_length_);
-        GrpIdxFile::readFile(slot->events(), ddata.data(), submap_count * ddata_length_);
-    }
-    for (int i = 0; i < submap_count; i++)
-    {
-        auto ps = &(submap_infos_mem_[i].LayerData(0, 0, 0));
-        auto pd = submap_infos_mem_[i].Event(0);
-        memcpy(ps, sdata.data() + sdata_length_ * i, sdata_length_);
-        memcpy(pd, ddata.data() + ddata_length_ * i, ddata_length_);
-    }
+    setSubMapDataFiles(slot->layers(), slot->events());
     makeMapsAndRepairID();
     return true;
 }
@@ -184,42 +227,43 @@ bool Save::save(int num)
 {
     auto slot = bundledSlot(num);
     WebStorageWrite flush;
+    auto submap_count = submap_infos_mem_.size();
+    auto writeAll = [&](const std::string& layers_path, const std::string& events_path) -> bool
+    {
+        FILE* fl = std::fopen(layers_path.c_str(), "wb");
+        FILE* fe = std::fopen(events_path.c_str(), "wb");
+        if (!fl || !fe) { if (fl) std::fclose(fl); if (fe) std::fclose(fe); return false; }
+        bool ok = true;
+        const size_t lsz = sizeof(MAP_INT) * SUBMAP_LAYER_COUNT * SUBMAP_COORD_COUNT * SUBMAP_COORD_COUNT;
+        const size_t dsz = sizeof(SubMapEvent) * SUBMAP_EVENT_COUNT;
+        for (size_t i = 0; i < submap_count && ok; i++)
+        {
+            auto& sm = submap_infos_mem_[i];
+            if (sm.fileSlot_ < 0) sm.fileSlot_ = (int16_t)(sm.ID >= 0 ? sm.ID : (int)i);
+            sm.ensureLoaded();
+            if (std::fwrite(g_sm_layers, 1, lsz, fl) != lsz) ok = false;
+            if (std::fwrite(g_sm_events, 1, dsz, fe) != dsz) ok = false;
+        }
+        std::fclose(fl); std::fclose(fe);
+        return ok;
+    };
     if (ZIP_SAVE)
     {
-        ZipFile2 zip;
-        zip.create(flush.track(slot.archive()));
+        std::string tmp_l = slot.directory + "/allsin.tmp";
+        std::string tmp_e = slot.directory + "/alldef.tmp";
         std::string tmp = bundledSlot(99).database();
         if (!saveRToFile(tmp)) { return false; }
-        auto submap_count = submap_infos_mem_.size();
-        std::vector<char> sdata(submap_count * sdata_length_);
-        std::vector<char> ddata(submap_count * ddata_length_);
-        for (int i = 0; i < submap_count; i++)
-        {
-            auto ps = &(submap_infos_mem_[i].LayerData(0, 0, 0));
-            auto pd = submap_infos_mem_[i].Event(0);
-            memcpy(sdata.data() + sdata_length_ * i, ps, sdata_length_);
-            memcpy(ddata.data() + ddata_length_ * i, pd, ddata_length_);
-        }
-        zip.addData("s1.grp", sdata.data(), sdata.size());
-        zip.addData("d1.grp", ddata.data(), ddata.size());
+        if (!writeAll(tmp_l, tmp_e)) { return false; }
+        ZipFile2 zip;
+        zip.create(flush.track(slot.archive()));
+        zip.addFile("s1.grp", tmp_l);
+        zip.addFile("d1.grp", tmp_e);
         zip.addFile("1.db", tmp);
-        filefunc::removeFile(tmp);
+        filefunc::removeFile(tmp_l); filefunc::removeFile(tmp_e); filefunc::removeFile(tmp);
         return true;
     }
     if (!saveRToFile(flush.track(slot.database()))) { return false; }
-    auto submap_count = submap_infos_mem_.size();
-    std::vector<char> sdata(submap_count * sdata_length_);
-    std::vector<char> ddata(submap_count * ddata_length_);
-    for (int i = 0; i < submap_count; i++)
-    {
-        auto ps = &(submap_infos_mem_[i].LayerData(0, 0, 0));
-        auto pd = submap_infos_mem_[i].Event(0);
-        memcpy(sdata.data() + sdata_length_ * i, ps, sdata_length_);
-        memcpy(ddata.data() + ddata_length_ * i, pd, ddata_length_);
-    }
-    GrpIdxFile::writeFile(flush.track(slot.layers()), sdata.data(), sdata.size());
-    GrpIdxFile::writeFile(flush.track(slot.events()), ddata.data(), ddata.size());
-    return true;
+    return writeAll(flush.track(slot.layers()), flush.track(slot.events()));
 }
 
 void Save::resetRData(const std::vector<RoleSave>& newData)

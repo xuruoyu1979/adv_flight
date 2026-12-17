@@ -169,7 +169,7 @@ public:
 
     virtual bool canWalk(int x, int y) override { return canWalk45(x, y); }
 
-    static void decreaseToZero(int& i)
+    template <typename T1> static void decreaseToZero(T1& i)
     {
         if (i > 0) { i--; }
     }

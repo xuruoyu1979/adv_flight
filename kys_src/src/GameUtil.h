@@ -67,8 +67,8 @@ public:
     }
 
     //返回限制值
-    template <typename T, typename T2>
-    static T clamp(T current, T2 min_value, T2 max_value)
+    template <typename T, typename T2, typename T3 = T2>
+    static T clamp(T current, T2 min_value, T3 max_value)
     {
         if (current < min_value)
         {

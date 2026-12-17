@@ -1347,13 +1347,13 @@ void BattleSceneSekiro::setRoleInitState(Role* r)
     {
         r->HP = r->MaxHP;
         r->MP = r->MaxMP;
-        r->PhysicalPower = (std::max)(r->PhysicalPower, 90);
+        r->PhysicalPower = (std::max)((int)r->PhysicalPower, 90);
     }
     else
     {
         r->HP = r->MaxHP;
         r->MP = r->MaxMP;
-        r->PhysicalPower = (std::max)(r->PhysicalPower, 90);
+        r->PhysicalPower = (std::max)((int)r->PhysicalPower, 90);
     }
 
     auto p = pos45To90(r->X(), r->Y());

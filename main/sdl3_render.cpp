@@ -52,10 +52,18 @@ SDL_Texture* SDL_CreateTexture(SDL_Renderer* renderer, SDL_PixelFormat format,
                                SDL_TextureAccess access, int w, int h)
 {
     (void)renderer; (void)format;
-    return (SDL_Texture*)tex_create(w, h, access == SDL_TEXTUREACCESS_TARGET);
+    KyTexture* t = tex_create(w, h, access == SDL_TEXTUREACCESS_TARGET);
+    if (t && access == SDL_TEXTUREACCESS_TARGET && w == g_window.w && h == g_window.h) {
+        g_main_target = t;   // the window-sized render target doubles as the screen
+    }
+    return (SDL_Texture*)t;
 }
 
-void SDL_DestroyTexture(SDL_Texture* texture) { tex_free(KTX(texture)); }
+void SDL_DestroyTexture(SDL_Texture* texture)
+{
+    if (texture == (SDL_Texture*)g_main_target) g_main_target = nullptr;
+    tex_free(KTX(texture));
+}
 
 bool SDL_GetTextureSize(SDL_Texture* texture, float* w, float* h)
 {
@@ -259,9 +267,10 @@ SDL_Surface* SDL_RenderReadPixels(SDL_Renderer* r, const SDL_Rect* rect)
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++) {
             int sx = (int)(x * g_scale), sy = (int)(y * g_scale);
+            if (!g_main_target || !g_main_target->rgb) continue;
             if (sx < 0) sx = 0; if (sy < 0) sy = 0;
-            if (sx >= PANEL_W) sx = PANEL_W - 1; if (sy >= PANEL_H) sy = PANEL_H - 1;
-            int rr, gg, bb; unpack565(g_backbuf[sy * PANEL_W + sx], rr, gg, bb);
+            if (sx >= g_main_target->pw) sx = g_main_target->pw - 1; if (sy >= g_main_target->ph) sy = g_main_target->ph - 1;
+            int rr, gg, bb; unpack565(g_main_target->rgb[sy * g_main_target->pw + sx], rr, gg, bb);
             uint8_t* q = dst + (size_t)y * s->pitch + x * 4;
             q[0] = 255; q[1] = bb; q[2] = gg; q[3] = rr;
         }
