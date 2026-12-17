@@ -1,4 +1,5 @@
 ﻿#include "TitleScene.h"
+extern "C" { uint32_t kys_heap_free(void); uint32_t kys_heap_largest(void); }
 #include "Audio.h"
 #include "BattleScene.h"
 #include "Button.h"
@@ -94,6 +95,7 @@ TitleScene::~TitleScene()
 void TitleScene::draw()
 {
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, Engine::getInstance()->getWindowWidth(), Engine::getInstance()->getWindowHeight());
+    if (title_hidden_) return;
     int title_texture_id = getTitleTextureID(battle_mode_);
     TextureManager::getInstance()->renderTexture("title", title_texture_id, 0, getTitleTextureY(title_texture_id));
     Font::getInstance()->draw(GameUtil::VERSION(), 28, 0, 0);
@@ -116,10 +118,16 @@ void TitleScene::draw()
 void TitleScene::dealEvent(EngineEvent& e)
 {
     int r = menu_->run();
+    LOG("[kys] after menu: free={} largest={}\n", kys_heap_free(), kys_heap_largest());
     if (r == 0)
     {
         Engine::getInstance()->gameControllerRumble(50, 50, 500);
+        title_hidden_ = true;
+        TextureManager::getInstance()->unloadGroup("title");
+        LOG("[kys] after unload title: free={} largest={}\n", kys_heap_free(), kys_heap_largest());
+        LOG("[kys] before Save::load(0): free={} largest={}\n", kys_heap_free(), kys_heap_largest());
         Save::getInstance()->load(0);
+        LOG("[kys] after Save::load(0): free={} largest={}\n", kys_heap_free(), kys_heap_largest());
         std::string name;
 #ifdef __EMSCRIPTEN__
         if (char* entered = readBrowserName(Save::getInstance()->getRole(0)->Name.c_str()))
@@ -154,13 +162,17 @@ void TitleScene::dealEvent(EngineEvent& e)
                 MainScene::getInstance()->run();
             }
         }
+        title_hidden_ = false;
     }
     if (r == 1)
     {
         if (menu_load_->run() >= 0)
         {
             //Save::getInstance()->getRole(0)->MagicLevel[0] = 900;    //测试用
+            title_hidden_ = true;
+            TextureManager::getInstance()->unloadGroup("title");
             MainScene::getInstance()->run();
+            title_hidden_ = false;
         }
     }
     if (r == 2)

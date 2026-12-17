@@ -260,3 +260,6 @@ bool platform_sd_mount(void) {
     ESP_LOGE(TAG, "SD mount failed: %s", esp_err_to_name(err));
     return false;
 }
+
+uint32_t kys_heap_free(void) { return (uint32_t)esp_get_free_heap_size(); }
+uint32_t kys_heap_largest(void) { return (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT); }

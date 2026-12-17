@@ -1,4 +1,5 @@
 ﻿#include "Application.h"
+extern "C" { uint32_t kys_heap_free(void); uint32_t kys_heap_largest(void); }
 #include "Audio.h"
 #include "DayNightSystem.h"
 #include "Engine.h"
@@ -71,6 +72,7 @@ int Application::run()
     config();
 
     RunNode::addIntoDrawTop(DayNightSystem::getInstance());
+    LOG("[kys] before TitleScene: free={} largest={}\n", kys_heap_free(), kys_heap_largest());
     auto s = std::make_shared<TitleScene>();    //开始界面
     s->run();
 
@@ -101,4 +103,5 @@ void Application::config()
     Role::setMaxValue();
     Role::setLevelUpList();
     Item::setSpecialItems();
+    LOG("[kys] after config: free={} largest={}\n", kys_heap_free(), kys_heap_largest());
 }

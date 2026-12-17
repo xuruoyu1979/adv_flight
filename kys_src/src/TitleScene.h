@@ -23,6 +23,7 @@ public:
     int head_x_, head_y_;
 
     int battle_mode_ = 0;
+    bool title_hidden_ = false;    // adv_kys: hide big title art once the game starts (frees its texture)
 
 private:
     static int getTitleTextureID(int battle_mode);

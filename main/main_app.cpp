@@ -23,12 +23,7 @@ extern "C" void app_main(void)
         ESP_LOGE(TAG, "SD mount failed");
     }
     printf("[kys] heap after SD mount: %u largest %u\n", (unsigned)platform_free_heap(), (unsigned)platform_largest_free());
-    {
-        extern void kys_pool_init(size_t);
-        kys_pool_init(196 * 1024);
-        size_t pt = 0, pl = 0; extern void kys_pool_info(size_t*, size_t*); kys_pool_info(&pt, &pl);
-        printf("[kys] texture pool: %u bytes\n", (unsigned)pt);
-    }
+    // no fixed pool: texture/save memory comes straight from the heap
     // Give the game the directory where config/kysmod.ini lives.
     static char arg0[] = "kys";
     static char arg1[] = "/sdcard/kys/game/";

@@ -36,7 +36,8 @@ static inline size_t align16(size_t n) { return (n + 15u) & ~(size_t)15u; }
 
 void* kys_alloc(size_t n)
 {
-    if (!pool_mem || n == 0) return NULL;
+    if (!pool_mem) return malloc(n);
+    if (n == 0) return NULL;
     n = align16(n);
     Block** prev = &freelist;
     for (Block* b = freelist; b; prev = &b->next, b = b->next) {
@@ -58,7 +59,8 @@ void* kys_alloc(size_t n)
 
 void kys_free(void* p)
 {
-    if (!p || !pool_mem) return;
+    if (!p) return;
+    if (!pool_mem) { free(p); return; }
     if ((uint8_t*)p < pool_mem + sizeof(Block) || (uint8_t*)p >= pool_mem + pool_total) { free(p); return; }
     Block* b = (Block*)((uint8_t*)p - sizeof(Block));
     // insert sorted by address and coalesce

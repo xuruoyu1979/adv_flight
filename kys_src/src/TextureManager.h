@@ -35,6 +35,7 @@ struct TextureWarpper
     int num_ = -1;
 
     void load();
+    void unload();
     void createWhiteTexture();
 
 private:
@@ -102,4 +103,5 @@ public:
     TextureGroup* getTextureGroup(const std::string& path);
     void setLoadFromPath(int l) { load_from_path_ = l; }
     void setLoadAll(int l) { load_all_ = l; }
+    void unloadGroup(const std::string& path);
 };

@@ -74,6 +74,17 @@ void TextureWarpper::createWhiteTexture()
     }
 }
 
+void TextureWarpper::unload()
+{
+    for (int i = 0; i < SUB_TEXTURE_COUNT; i++)
+    {
+        if (tex[i]) { Engine::destroyTexture(tex[i]); tex[i] = nullptr; }
+    }
+    if (tex_white) { Engine::destroyTexture(tex_white); tex_white = nullptr; }
+    loaded = false;
+    w = h = 0;
+}
+
 void TextureWarpper::destory()
 {
     for (int i = 0; i < SUB_TEXTURE_COUNT; i++)
@@ -237,6 +248,16 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
 TextureManager::TextureManager()
 {
     path_ = GameUtil::PATH() + "resource/";
+}
+
+void TextureManager::unloadGroup(const std::string& path)
+{
+    auto it = getInstance()->map_.find(path);
+    if (it == getInstance()->map_.end()) return;
+    for (auto* w : it->second.group_)
+    {
+        if (w) w->unload();
+    }
 }
 
 TextureManager::~TextureManager()
