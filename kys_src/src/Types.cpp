@@ -9,6 +9,7 @@
 //设置人物坐标，若输入值为负，相当于从人物层清除
 void Role::setPosition(int x, int y)
 {
+    auto*& position_layer_ = position_layer_Ref();
     if (position_layer_ == nullptr)
     {
         X_ = x;
@@ -652,7 +653,7 @@ void SubMapEvent::setPosition(int x, int y, SubMapInfo* submap_record)
         y = Y_;
     }
     auto index = submap_record->EventIndex(X_, Y_);
-    submap_record->EventIndex(X_, Y_) = -1;
+    submap_record->setEventIndex(X_, Y_, -1);
     if (x < 0 || y < 0)
     {
         X_ = -1;
@@ -661,7 +662,7 @@ void SubMapEvent::setPosition(int x, int y, SubMapInfo* submap_record)
     }
     X_ = x;
     Y_ = y;
-    submap_record->EventIndex(X_, Y_) = index;
+    submap_record->setEventIndex(X_, Y_, index);
 }
 
 int Magic::calMaxLevelIndexByMP(int mp, int max_level)

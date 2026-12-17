@@ -92,6 +92,11 @@ public:
         current = clamp(current, min_value, max_value);
     }
 
+    static void clamp_int(int8_t& current, int min_value, int max_value)
+    {
+        current = (int8_t)clamp((int)current, min_value, max_value);
+    }
+
     static void clamp_int(uint16_t& current, int min_value, int max_value)
     {
         current = clamp(current, min_value, max_value);

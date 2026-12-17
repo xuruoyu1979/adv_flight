@@ -242,14 +242,14 @@ void BattleScene::drawPaperPresentation()
     sprites.reserve(battle_roles_.size());
     auto cal_paper_role_pic = [](Role* role, int visible_face)
     {
-        int style = role->ActType;
-        if (style < 0 || style >= 5 || role->FightFrame[style] <= 0)
+        int style = role->ActTypeRef();
+        if (style < 0 || style >= 5 || role->FightFrameRef()[style] <= 0)
         {
             for (int index = 0; index < 5; index++)
             {
-                if (role->FightFrame[index] > 0)
+                if (role->FightFrameRef()[index] > 0)
                 {
-                    return role->FightFrame[index] * visible_face;
+                    return role->FightFrameRef()[index] * visible_face;
                 }
             }
             return visible_face;
@@ -257,9 +257,9 @@ void BattleScene::drawPaperPresentation()
         int total = 0;
         for (int index = 0; index < style; index++)
         {
-            total += role->FightFrame[index] * 4;
+            total += role->FightFrameRef()[index] * 4;
         }
-        return total + role->FightFrame[style] * visible_face + role->ActFrame;
+        return total + role->FightFrameRef()[style] * visible_face + role->ActFrameRef();
     };
     for (auto role : battle_roles_)
     {
@@ -276,7 +276,7 @@ void BattleScene::drawPaperPresentation()
         }
         int facing_x = role->X();
         int facing_y = role->Y();
-        getTowardsPosition(role->X(), role->Y(), role->FaceTowards, &facing_x, &facing_y);
+        getTowardsPosition(role->X(), role->Y(), role->FaceTowardsRef(), &facing_x, &facing_y);
         Pointf facing = paperTileCenter(facing_x, facing_y) - paperTileCenter(role->X(), role->Y());
         facing.z = 0;
         facing.normTo(1);
@@ -578,7 +578,7 @@ void BattleScene::draw()
                             color = { 255, 255, 255, 255 };
                         }
                     }
-                    int pic = calRolePic(r, r->ActType, r->ActFrame);
+                    int pic = calRolePic(r, r->ActTypeRef(), r->ActFrameRef());
                     if (r->HP <= 0)
                     {
                         alpha = dead_alpha_;
@@ -617,7 +617,7 @@ void BattleScene::draw()
         TextureManager::getInstance()->renderTexture("title", 202, 200, h - 100);
         for (auto r : battle_roles_)
         {
-            int x = 300 + r->Progress / 2;
+            int x = 300 + r->ProgressRef() / 2;
             uint8_t alpha = 255;
             if (r->HP <= 0)
             {
@@ -654,7 +654,7 @@ void BattleScene::updateFrame()
         role = battle_roles_[0];
 
         //若第一个人已经行动过，说明所有人都行动了，则清除行动状态，重排人物
-        if (role->Acted != 0)
+        if (role->ActedRef() != 0)
         {
             resetRolesAct();
             sortRoles();
@@ -666,7 +666,7 @@ void BattleScene::updateFrame()
         //首先试图选出一人
         for (auto r : battle_roles_)
         {
-            if (r->Progress > 1000)
+            if (r->ProgressRef() > 1000)
             {
                 role = r;
                 break;
@@ -677,7 +677,7 @@ void BattleScene::updateFrame()
         {
             for (auto r : battle_roles_)
             {
-                r->Progress += r->Speed / 4;
+                r->ProgressRef() += r->Speed / 4;
             }
             return;
         }
@@ -697,7 +697,7 @@ void BattleScene::updateFrame()
     action(role);
 
     //如果此人成功行动过，则放到队尾
-    if (role->Acted)
+    if (role->ActedRef())
     {
         if (semi_real_ == 0)
         {
@@ -706,10 +706,10 @@ void BattleScene::updateFrame()
         }
         else
         {
-            role->Progress -= 1000;
+            role->ProgressRef() -= 1000;
             resetRolesAct();
         }
-        if (role->HP > 0 && !role->Dead)
+        if (role->HP > 0 && !role->DeadRef())
         {
             poisonEffect(role);
         }
@@ -773,7 +773,7 @@ void BattleScene::onEntrance()
     for (auto r : battle_roles_)
     {
         setRoleInitState(r);
-        r->Progress = 0;
+        r->ProgressRef() = 0;
     }
     //排序
     sortRoles();
@@ -869,7 +869,7 @@ void BattleScene::readBattleInfo()
             r->setRolePositionLayer(&role_layer_);
             r->Team = 2;    //先全部设置成不存在的阵营
             r->Auto = 1;
-            r->Dead = 0;
+            r->DeadRef() = 0;
         }
 
         //首先设置位置和阵营，其他的后面统一处理
@@ -883,7 +883,7 @@ void BattleScene::readBattleInfo()
                 r->setPosition(info_->EnemyX[i], info_->EnemyY[i]);
                 r->Team = 1;
                 readFightFrame(r);
-                r->FaceTowards = rand_.rand_int(4);
+                r->FaceTowardsRef() = rand_.rand_int(4);
                 man_x_ = r->X();
                 man_y_ = r->Y();
             }
@@ -932,25 +932,25 @@ void BattleScene::readBattleInfo()
 
 void BattleScene::setRoleInitState(Role* r)
 {
-    r->Acted = 0;
-    r->ExpGot = 0;
+    r->ActedRef() = 0;
+    r->ExpGotRef() = 0;
     r->clearShowStrings();
-    r->FightingFrame = 0;
+    r->FightingFrameRef() = 0;
     r->Moved = 0;
-    r->AI_Action = -1;
-    r->Show.Effect = -1;
-    r->Show.BattleHurt = 0;
-    r->Show.ProgressChange = 0;
-    r->Progress = 0;
-    r->ActType = -1;
-    r->ActFrame = 0;
+    r->AI_ActionRef() = -1;
+    r->ShowRef().Effect = -1;
+    r->ShowRef().BattleHurt = 0;
+    r->ShowRef().ProgressChange = 0;
+    r->ProgressRef() = 0;
+    r->ActTypeRef() = -1;
+    r->ActFrameRef() = 0;
 
     GameUtil::clamp_int(r->HP, r->MaxHP / 10, r->MaxHP);
     GameUtil::clamp_int(r->MP, r->MaxMP / 10, r->MaxMP);
-    r->Sheild = 0;
+    r->SheildRef() = 0;
     if (r->Team == 1)
     {
-        r->Sheild = r->Level / 10 + 1;
+        r->SheildRef() = r->Level / 10 + 1;
     }
 
     // 对方==1 则 自动
@@ -958,8 +958,8 @@ void BattleScene::setRoleInitState(Role* r)
 
     if (network_)
     {
-        r->Competing = true;
-        r->Networked = r->Team == 1;
+        r->CompetingRef() = true;
+        r->NetworkedRef() = r->Team == 1;
         r->Auto = 0;
     }
 
@@ -970,14 +970,14 @@ void BattleScene::setRoleInitState(Role* r)
         r->HP = r->MaxHP;
         r->MP = r->MaxMP;
         r->Poison = 0;
-        r->HurtThisFrame = 0;
+        r->HurtThisFrameRef() = 0;
     }
 
     //读取动作帧数
     readFightFrame(r);
 
     setFaceTowardsNearest(r);
-    //r->FaceTowards = RandomClassical::rand(4);  //没头苍蝇随意选择面向
+    //r->FaceTowardsRef() = RandomClassical::rand(4);  //没头苍蝇随意选择面向
 }
 
 void BattleScene::setFaceTowardsNearest(Role* r, bool in_effect /*= false*/)
@@ -1002,20 +1002,20 @@ void BattleScene::setFaceTowardsNearest(Role* r, bool in_effect /*= false*/)
         auto tw = calTowards(r->X(), r->Y(), r_near->X(), r_near->Y());
         if (tw != Towards_None)
         {
-            r->FaceTowards = tw;
+            r->FaceTowardsRef() = tw;
         }
     }
 }
 
 void BattleScene::readFightFrame(Role* r)
 {
-    if (r->FightFrame[0] >= 0)
+    if (r->FightFrameRef()[0] >= 0)
     {
         return;
     }
     for (int i = 0; i < 5; i++)
     {
-        r->FightFrame[i] = 0;
+        r->FightFrameRef()[i] = 0;
     }
     std::string text_group = std::format("fight/fight{:03}", r->HeadID);
     std::string frame_txt = TextureManager::getInstance()->getTextureGroup(text_group)->getFileContent("fightframe.txt");
@@ -1023,7 +1023,7 @@ void BattleScene::readFightFrame(Role* r)
     strfunc::findNumbers(frame_txt, &frames);
     for (int i = 0; i < frames.size() / 2; i++)
     {
-        r->FightFrame[frames[i * 2]] = frames[i * 2 + 1];
+        r->FightFrameRef()[frames[i * 2]] = frames[i * 2 + 1];
     }
 }
 
@@ -1040,7 +1040,7 @@ void BattleScene::sortRoles()
     {
         std::sort(battle_roles_.begin(), battle_roles_.end(), [](Role* r1, Role* r2)
             {
-                return std::make_tuple(r1->Progress, r1->ID, r1->X(), r1->Y()) > std::make_tuple(r2->Progress, r2->ID, r2->X(), r2->Y());
+                return std::make_tuple(r1->ProgressRef(), r1->ID, r1->X(), r1->Y()) > std::make_tuple(r2->ProgressRef(), r2->ID, r2->X(), r2->Y());
             });
     }
 }
@@ -1049,9 +1049,9 @@ void BattleScene::resetRolesAct()
 {
     for (auto r : battle_roles_)
     {
-        r->Acted = 0;
+        r->ActedRef() = 0;
         r->Moved = 0;
-        r->ActType = -1;
+        r->ActTypeRef() = -1;
         r->setPosition(r->X(), r->Y());
     }
 }
@@ -1078,7 +1078,7 @@ int BattleScene::calMoveStep(Role* r)
 
 int BattleScene::calRolePic(Role* r, int style, int frame)
 {
-    if (r->FightFrame[style] <= 0)
+    if (r->FightFrameRef()[style] <= 0)
     {
         style = -1;
     }
@@ -1086,9 +1086,9 @@ int BattleScene::calRolePic(Role* r, int style, int frame)
     {
         for (int i = 0; i < 5; i++)
         {
-            if (r->FightFrame[i] > 0)
+            if (r->FightFrameRef()[i] > 0)
             {
-                return r->FightFrame[i] * r->FaceTowards;
+                return r->FightFrameRef()[i] * r->FaceTowardsRef();
             }
         }
     }
@@ -1099,12 +1099,12 @@ int BattleScene::calRolePic(Role* r, int style, int frame)
         {
             if (i == style)
             {
-                return total + r->FightFrame[style] * r->FaceTowards + frame;
+                return total + r->FightFrameRef()[style] * r->FaceTowardsRef() + frame;
             }
-            total += r->FightFrame[i] * 4;
+            total += r->FightFrameRef()[i] * 4;
         }
     }
-    return r->FaceTowards;
+    return r->FaceTowardsRef();
 }
 
 void BattleScene::calSelectLayer(int x, int y, int team, int mode, int step /*= 0*/)
@@ -1276,11 +1276,11 @@ bool BattleScene::inEffect(Role* r1, Role* r2)
 {
     if (haveEffect(r2->X(), r2->Y()))
     {
-        if (r1->ActTeam == 0 && r1->Team == r2->Team)
+        if (r1->ActTeamRef() == 0 && r1->Team == r2->Team)
         {
             return true;
         }
-        else if (r1->ActTeam != 0 && r1->Team != r2->Team)
+        else if (r1->ActTeamRef() != 0 && r1->Team != r2->Team)
         {
             return true;
         }
@@ -1408,7 +1408,7 @@ void BattleScene::action(Role* r)
         // 网络连接，并且是对方行动
         // 获取对方行动
         receiveAction(r);
-        battle_menu_->setResult(r->Network_Action);
+        battle_menu_->setResult(r->Network_ActionRef());
     }
     else
     {
@@ -1416,7 +1416,7 @@ void BattleScene::action(Role* r)
         battle_menu_->runAsRole(r);
     }
 
-    r->Network_Action = battle_menu_->getResult();
+    r->Network_ActionRef() = battle_menu_->getResult();
     std::string str = battle_menu_->getResultString();
 
     //这里如果用整型表示返回，添加新项就太复杂了
@@ -1460,7 +1460,7 @@ void BattleScene::action(Role* r)
     {
         actAuto(r);
         // 定为废操作 不然对面也自动了
-        r->Network_Action = -1;
+        r->Network_ActionRef() = -1;
     }
     else if (str == "結束")
     {
@@ -1468,7 +1468,7 @@ void BattleScene::action(Role* r)
     }
 
     //下一个行动的，菜单项从第一个开始
-    if (r->Acted)
+    if (r->ActedRef())
     {
         battle_menu_->setStartItem(0);
     }
@@ -1489,7 +1489,7 @@ void BattleScene::action(Role* r)
     // 需要手动清理一下其他人的显示效果
     for (auto r : battle_roles_)
     {
-        r->Show.clear();
+        r->ShowRef().clear();
     }
     resetBattleAnimationState();
 }
@@ -1504,9 +1504,9 @@ void BattleScene::actMove(Role* r)
     {
         r->PhysicalPower = GameUtil::clamp(r->PhysicalPower - 2, 0, Role::getMaxValue()->PhysicalPower);
         r->setPrevPosition(r->X(), r->Y());
-        r->Network_MoveX = select_x_;
-        r->Network_MoveY = select_y_;
-        r->ExpGot += 1;
+        r->Network_MoveXRef() = select_x_;
+        r->Network_MoveYRef() = select_y_;
+        r->ExpGotRef() += 1;
         r->Moved = 1;
         int move_x = select_x_;
         int move_y = select_y_;
@@ -1525,30 +1525,30 @@ void BattleScene::actUseMagic(Role* r)
     while (true)
     {
         Magic* magic = nullptr;
-        if (r->Networked)
+        if (r->NetworkedRef())
         {
-            magic = r->Network_Magic;
+            magic = r->Network_MagicRef();
         }
         else
         {
-            magic_menu->setStartItem(r->SelectedMagic);
+            magic_menu->setStartItem(r->SelectedMagicRef());
             if (r->isAuto())
             {
-                magic = r->AI_Magic;
-                r->SelectedMagic = r->getMagicOfRoleIndex(magic);
+                magic = r->AI_MagicRef();
+                r->SelectedMagicRef() = r->getMagicOfRoleIndex(magic);
             }
             else
             {
                 magic_menu->runAsRole(r);
                 magic = magic_menu->getMagic();
-                r->SelectedMagic = magic_menu->getResult();
+                r->SelectedMagicRef() = magic_menu->getResult();
             }
         }
         if (magic == nullptr)
         {
             break;
         }    //可能是退出游戏，或者是没有选武功
-        r->ActTeam = 1;
+        r->ActTeamRef() = 1;
         //level_index表示从0到9，而level从0到999
         int level_index = r->getMagicLevelIndex(magic->ID);
         calSelectLayerByMagic(r->X(), r->Y(), r->Team, magic, level_index);
@@ -1563,9 +1563,9 @@ void BattleScene::actUseMagic(Role* r)
         }
         else
         {
-            r->Network_ActionX = select_x_;
-            r->Network_ActionY = select_y_;
-            r->Network_Magic = magic;
+            r->Network_ActionXRef() = select_x_;
+            r->Network_ActionYRef() = select_y_;
+            r->Network_MagicRef() = magic;
             actUseMagicSub(r, magic);
             break;
         }
@@ -1594,26 +1594,26 @@ void BattleScene::actUseMagicSub(Role* r, Magic* magic)
         block_roles.emplace_back();
         for (auto r : battle_roles_)
         {
-            if (r->Show.BattleHurt != 0)
+            if (r->ShowRef().BattleHurt != 0)
             {
                 if (magic->HurtType == 0)
                 {
-                    r->addShowString(std::format("-{}", r->Show.BattleHurt), { 255, 20, 20, 255 });
+                    r->addShowString(std::format("-{}", r->ShowRef().BattleHurt), { 255, 20, 20, 255 });
                 }
                 else if (magic->HurtType == 1)
                 {
-                    r->addShowString(std::format("-{}", r->Show.BattleHurt), { 160, 32, 240, 255 });
+                    r->addShowString(std::format("-{}", r->ShowRef().BattleHurt), { 160, 32, 240, 255 });
                     // 吸内力不做渐变显示，麻烦
-                    r->Show.BattleHurt = 0;
+                    r->ShowRef().BattleHurt = 0;
                 }
-                if (r->Show.BattleHurt != 0)
+                if (r->ShowRef().BattleHurt != 0)
                 {
                     block_roles.back().push_back(r);
                 }
             }
             show_roles.back().push_back(r);
-            multi_shows.back().push_back(r->Show);
-            r->Show.clear();
+            multi_shows.back().push_back(r->ShowRef());
+            r->ShowRef().clear();
         }
 
         //武学等级增加
@@ -1625,7 +1625,7 @@ void BattleScene::actUseMagicSub(Role* r, Magic* magic)
         }
         LOG("{} {} level is {}\n", r->Name, magic->Name, r->MagicLevel[index]);
     }
-    r->Acted = 1;
+    r->ActedRef() = 1;
 
     // multi_shows需要复制，因为已经离开此栈
     actionAnimation_ = [this, r, magic, multi_shows, show_roles, block_roles]() mutable
@@ -1680,12 +1680,12 @@ void BattleScene::actUseMagicSub(Role* r, Magic* magic)
                 {
                     if (r2 != nullptr)
                     {
-                        r2->Sheild++;
+                        r2->SheildRef()++;
                     }
                 }
-                if (r->Sheild > 0)
+                if (r->SheildRef() > 0)
                 {
-                    r->Sheild--;
+                    r->SheildRef()--;
                 }
                 else if (reflect_hurt > 0)
                 {
@@ -1707,10 +1707,10 @@ void BattleScene::actUseMagicSub(Role* r, Magic* magic)
                         {
                             multi_shows[i][j].BattleHurt += reflect_hurt;
                             multi_shows[i][j].ProgressChange -= reflect_hurt / 5;
-                            show_roles[i][j]->Show = multi_shows[i][j];
+                            show_roles[i][j]->ShowRef() = multi_shows[i][j];
                             show_roles[i][j]->addShowString(std::format("-{}", reflect_hurt), { 255, 20, 20, 255 });
-                            multi_shows[i][j] = show_roles[i][j]->Show;
-                            show_roles[i][j]->Show.clear();
+                            multi_shows[i][j] = show_roles[i][j]->ShowRef();
+                            show_roles[i][j]->ShowRef().clear();
                             break;
                         }
                     }
@@ -1722,35 +1722,35 @@ void BattleScene::actUseMagicSub(Role* r, Magic* magic)
                 {
                     auto r2 = show_roles[i][j];
                     if (std::find(block_roles[i].begin(), block_roles[i].end(), r2) != block_roles[i].end()
-                        && r2->Sheild > 0 && multi_shows[i][j].BattleHurt > 0)
+                        && r2->SheildRef() > 0 && multi_shows[i][j].BattleHurt > 0)
                     {
-                        r2->Sheild--;
+                        r2->SheildRef()--;
                         multi_shows[i][j].clear();
                     }
                 }
             }
             if (expedition33_ && r->Team == 0 && timing_success && magic->HurtType == 0)
             {
-                int shield_count = r->Sheild;
+                int shield_count = r->SheildRef();
                 if (shield_count > 0)
                 {
-                    r->Sheild = 0;
+                    r->SheildRef() = 0;
                 }
                 std::vector<bool> shield_blocked(show_roles[i].size(), false);
                 for (int j = 0; j < show_roles[i].size(); j++)
                 {
                     auto r2 = show_roles[i][j];
                     int hurt = base_hurts[j];
-                    if (r2 == nullptr || r2->Team == r->Team || hurt <= 0 || r2->Sheild <= 0)
+                    if (r2 == nullptr || r2->Team == r->Team || hurt <= 0 || r2->SheildRef() <= 0)
                     {
                         continue;
                     }
-                    int shield_used = (std::min)((int)r2->Sheild, shield_count);
-                    r2->Sheild -= shield_used;
+                    int shield_used = (std::min)((int)r2->SheildRef(), shield_count);
+                    r2->SheildRef() -= shield_used;
                     shield_count -= shield_used;
-                    if (r2->Sheild > 0)
+                    if (r2->SheildRef() > 0)
                     {
-                        r2->Sheild--;
+                        r2->SheildRef()--;
                         shield_blocked[j] = true;
                     }
                 }
@@ -1763,17 +1763,17 @@ void BattleScene::actUseMagicSub(Role* r, Magic* magic)
                     {
                         continue;
                     }
-                    if (r2->Sheild > 0)
+                    if (r2->SheildRef() > 0)
                     {
                         continue;
                     }
                     int extra_hurt = hurt * damage_multiplier;
                     multi_shows[i][j].BattleHurt += extra_hurt;
                     multi_shows[i][j].ProgressChange -= extra_hurt / 5;
-                    r2->Show = multi_shows[i][j];
+                    r2->ShowRef() = multi_shows[i][j];
                     r2->addShowString(std::format("-{}", extra_hurt), { 255, 20, 20, 255 });
-                    multi_shows[i][j] = r2->Show;
-                    r2->Show.clear();
+                    multi_shows[i][j] = r2->ShowRef();
+                    r2->ShowRef().clear();
                 }
             }
 
@@ -1787,10 +1787,10 @@ void BattleScene::actUseMagicSub(Role* r, Magic* magic)
                 {
                     continue;
                 }
-                r2->Show = multi_shows[i][j];
+                r2->ShowRef() = multi_shows[i][j];
                 // 绑定，生命值和伤害值
-                animated_changes.emplace_back(r2->HP, -r2->Show.BattleHurt);
-                animated_changes.emplace_back(r2->Progress, r2->Show.ProgressChange);
+                animated_changes.emplace_back(r2->HP, -r2->ShowRef().BattleHurt);
+                animated_changes.emplace_back(r2->ProgressRef(), r2->ShowRef().ProgressChange);
             }
             showNumberAnimation(2, true, animated_changes);
             clearDead();
@@ -1803,21 +1803,21 @@ void BattleScene::actUsePoison(Role* r)
     calSelectLayer(r, 1, calActionStep(r->UsePoison));
     battle_cursor_->setMode(BattleCursor::Action);
     battle_cursor_->setRoleAndMagic(r);
-    r->ActTeam = 1;
+    r->ActTeamRef() = 1;
     int selected = battle_cursor_->run();
     if (selected >= 0)
     {
-        r->Network_ActionX = select_x_;
-        r->Network_ActionY = select_y_;
+        r->Network_ActionXRef() = select_x_;
+        r->Network_ActionYRef() = select_y_;
         auto r2 = getSelectedRole();
         if (r2)
         {
             int v = r->usePoison(r2);
             r2->addShowString(std::format("{:+}", v), { 20, 255, 20, 255 });
-            r->ExpGot += v;
+            r->ExpGotRef() += v;
         }
         r->PhysicalPower = GameUtil::clamp(r->PhysicalPower - 3, 0, Role::getMaxValue()->PhysicalPower);
-        r->Acted = 1;
+        r->ActedRef() = 1;
         actionAnimation_ = [this, r]()
         {
             actionAnimation(r, 0, 30);
@@ -1831,21 +1831,21 @@ void BattleScene::actDetoxification(Role* r)
     calSelectLayer(r, 1, calActionStep(r->Detoxification));
     battle_cursor_->setMode(BattleCursor::Action);
     battle_cursor_->setRoleAndMagic(r);
-    r->ActTeam = 0;
+    r->ActTeamRef() = 0;
     int selected = battle_cursor_->run();
     if (selected >= 0)
     {
-        r->Network_ActionX = select_x_;
-        r->Network_ActionY = select_y_;
+        r->Network_ActionXRef() = select_x_;
+        r->Network_ActionYRef() = select_y_;
         auto r2 = getSelectedRole();
         if (r2)
         {
             int v = r->detoxification(r2);
             r2->addShowString(std::format("-{}", -v), { 20, 200, 255, 255 });
-            r->ExpGot += v;
+            r->ExpGotRef() += v;
         }
         r->PhysicalPower = GameUtil::clamp(r->PhysicalPower - 5, 0, Role::getMaxValue()->PhysicalPower);
-        r->Acted = 1;
+        r->ActedRef() = 1;
         actionAnimation_ = [this, r]()
         {
             actionAnimation(r, 0, 36);
@@ -1859,21 +1859,21 @@ void BattleScene::actMedicine(Role* r)
     calSelectLayer(r, 1, calActionStep(r->Medicine));
     battle_cursor_->setMode(BattleCursor::Action);
     battle_cursor_->setRoleAndMagic(r);
-    r->ActTeam = 0;
+    r->ActTeamRef() = 0;
     int selected = battle_cursor_->run();
     if (selected >= 0)
     {
-        r->Network_ActionX = select_x_;
-        r->Network_ActionY = select_y_;
+        r->Network_ActionXRef() = select_x_;
+        r->Network_ActionYRef() = select_y_;
         auto r2 = getSelectedRole();
         if (r2)
         {
             int v = r->medicine(r2);
             r2->addShowString(std::format("-{}", abs(v)), { 255, 255, 200, 255 });
-            r->ExpGot += v;
+            r->ExpGotRef() += v;
         }
         r->PhysicalPower = GameUtil::clamp(r->PhysicalPower - 5, 0, Role::getMaxValue()->PhysicalPower);
-        r->Acted = 1;
+        r->ActedRef() = 1;
         actionAnimation_ = [this, r]()
         {
             actionAnimation(r, 0, 0);
@@ -1895,7 +1895,7 @@ void BattleScene::actUseHiddenWeapon(Role* r)
         calSelectLayer(r, 1, calActionStep(r->HiddenWeapon));
         battle_cursor_->setMode(BattleCursor::Action);
         battle_cursor_->setRoleAndMagic(r);
-        r->ActTeam = 1;
+        r->ActTeamRef() = 1;
         int selected = battle_cursor_->run();
         if (selected >= 0)
         {
@@ -1904,19 +1904,19 @@ void BattleScene::actUseHiddenWeapon(Role* r)
             if (r2)
             {
                 v = calHiddenWeaponHurt(r, r2, item);
-                r2->Show.BattleHurt = v;
+                r2->ShowRef().BattleHurt = v;
                 r2->addShowString(std::format("-{}", v), { 255, 20, 20, 255 });
             }
             r->PhysicalPower = GameUtil::clamp(r->PhysicalPower - 5, 0, Role::getMaxValue()->PhysicalPower);
             item_menu->addItem(item, -1);
-            r->ExpGot += v;
-            r->Acted = 1;
+            r->ExpGotRef() += v;
+            r->ActedRef() = 1;
             actionAnimation_ = [this, item, r, r2]()
             {
                 showMagicName(item->Name);
                 std::vector<Role*> block_roles;
                 std::vector<BlockCounterInfo> counters;
-                if (r2 != nullptr && r2->Show.BattleHurt > 0)
+                if (r2 != nullptr && r2->ShowRef().BattleHurt > 0)
                 {
                     block_roles.push_back(r2);
                     std::vector<Magic*> counter_magics;
@@ -1937,18 +1937,18 @@ void BattleScene::actUseHiddenWeapon(Role* r)
                 bool blocked = actionAnimation(r, 0, item->HiddenWeaponEffectID, 0, &block_roles, &counters);
                 if (blocked && r2 != nullptr)
                 {
-                    int reflect_hurt = r2->Show.BattleHurt;
-                    r2->Show.clear();
+                    int reflect_hurt = r2->ShowRef().BattleHurt;
+                    r2->ShowRef().clear();
                     for (auto blocked_role : block_roles)
                     {
                         if (blocked_role != nullptr)
                         {
-                            blocked_role->Sheild++;
+                            blocked_role->SheildRef()++;
                         }
                     }
-                    if (r->Sheild > 0)
+                    if (r->SheildRef() > 0)
                     {
-                        r->Sheild--;
+                        r->SheildRef()--;
                     }
                     else if (reflect_hurt > 0)
                     {
@@ -1964,25 +1964,25 @@ void BattleScene::actUseHiddenWeapon(Role* r)
                         {
                             reflect_hurt = counter_hurt;
                         }
-                        r->Show.BattleHurt += reflect_hurt;
-                        r->Show.ProgressChange -= reflect_hurt / 5;
+                        r->ShowRef().BattleHurt += reflect_hurt;
+                        r->ShowRef().ProgressChange -= reflect_hurt / 5;
                         r->addShowString(std::format("-{}", reflect_hurt), { 255, 20, 20, 255 });
                     }
                 }
-                else if (expedition33_ && r2 != nullptr && r2->Sheild > 0 && r2->Show.BattleHurt > 0)
+                else if (expedition33_ && r2 != nullptr && r2->SheildRef() > 0 && r2->ShowRef().BattleHurt > 0)
                 {
-                    r2->Sheild--;
-                    r2->Show.clear();
+                    r2->SheildRef()--;
+                    r2->ShowRef().clear();
                 }
                 std::vector<std::pair<int16_t&, int>> animated_changes;
                 if (r2)
                 {
-                    animated_changes.emplace_back(r2->HP, -r2->Show.BattleHurt);
+                    animated_changes.emplace_back(r2->HP, -r2->ShowRef().BattleHurt);
                 }
-                if (r->Show.BattleHurt != 0)
+                if (r->ShowRef().BattleHurt != 0)
                 {
-                    animated_changes.emplace_back(r->HP, -r->Show.BattleHurt);
-                    animated_changes.emplace_back(r->Progress, r->Show.ProgressChange);
+                    animated_changes.emplace_back(r->HP, -r->ShowRef().BattleHurt);
+                    animated_changes.emplace_back(r->ProgressRef(), r->ShowRef().ProgressChange);
                 }
                 showNumberAnimation(2, true, animated_changes);
                 clearDead();
@@ -2004,7 +2004,7 @@ void BattleScene::actUseDrug(Role* r)
         Role r0 = *r;
         r->useItem(item);
         item_menu->addItem(item, -1);
-        r->Acted = 1;
+        r->ActedRef() = 1;
         actionAnimation_ = [this, r, r0, item]() mutable
         {
             auto df = std::make_shared<ShowRoleDifference>(&r0, r);
@@ -2022,7 +2022,7 @@ void BattleScene::actWait(Role* r)
     //等待，将自己插入到最后一个没行动的人的后面
     for (int i = 1; i < battle_roles_.size(); i++)
     {
-        if (battle_roles_[i]->Acted == 0)
+        if (battle_roles_[i]->ActedRef() == 0)
         {
             battle_roles_.erase(battle_roles_.begin());
             battle_roles_.insert(battle_roles_.begin() + i, r);
@@ -2059,7 +2059,7 @@ void BattleScene::actRest(Role* r)
     r->PhysicalPower = GameUtil::clamp(r->PhysicalPower + 5, 0, Role::getMaxValue()->PhysicalPower);
     r->HP = GameUtil::clamp(r->HP + 0.05 * r->MaxHP, 0, r->MaxHP);
     r->MP = GameUtil::clamp(r->MP + 0.05 * r->MaxMP, 0, r->MaxMP);
-    r->Acted = 1;
+    r->ActedRef() = 1;
 }
 
 void BattleScene::moveAnimation(Role* r, int x, int y)
@@ -2111,7 +2111,7 @@ void BattleScene::moveAnimation(Role* r, int x, int y)
         {
             break;
         }
-        r->FaceTowards = calTowards(r->X(), r->Y(), way[i].x, way[i].y);
+        r->FaceTowardsRef() = calTowards(r->X(), r->Y(), way[i].x, way[i].y);
         r->setPosition(way[i].x, way[i].y);
         man_x_ = r->X();
         man_y_ = r->Y();
@@ -2145,26 +2145,26 @@ bool BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /
     }
     if (r->X() != select_x_ || r->Y() != select_y_)
     {
-        r->FaceTowards = calTowards(r->X(), r->Y(), select_x_, select_y_);
+        r->FaceTowardsRef() = calTowards(r->X(), r->Y(), select_x_, select_y_);
     }
     if (r->isAuto())
     {
         //自动的情況下面向一个敌人，否则看着很奇怪
         setFaceTowardsNearest(r, true);
     }
-    if (expedition33_ && (style < 0 || style >= 5 || r->FightFrame[style] <= 0))
+    if (expedition33_ && (style < 0 || style >= 5 || r->FightFrameRef()[style] <= 0))
     {
         for (int i = 0; i < 5; i++)
         {
-            if (r->FightFrame[i] > 0)
+            if (r->FightFrameRef()[i] > 0)
             {
                 style = i;
                 break;
             }
         }
     }
-    auto frame_count = r->FightFrame[style];
-    r->ActType = style;
+    auto frame_count = r->FightFrameRef()[style];
+    r->ActTypeRef() = style;
     //Audio::getInstance()->playASound(style);
 
     effect_id_ = effect_id;
@@ -2189,7 +2189,7 @@ bool BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /
 
     // 动作做到一半时，显示特效
     int cycles = frame_count / 2 + effect_count + max_dis - min_dis + 1;
-    r->ActFrame = 0;
+    r->ActFrameRef() = 0;
     auto drawSuccessPrompt = [this, frame_count, block_roles](int frame) -> void
     {
         auto drawSuccess = [this, frame, frame_count, block_roles](void*) -> void
@@ -2205,20 +2205,20 @@ bool BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /
     };
     for (int i = 0; i < cycles; i++)
     {
-        r->ActFrame++;
-        if (r->ActFrame >= frame_count)
+        r->ActFrameRef()++;
+        if (r->ActFrameRef() >= frame_count)
         {
-            r->ActFrame = frame_count - 1;
+            r->ActFrameRef() = frame_count - 1;
         }
         // 如果有特效动画，抬手1帧后运行
-        if (r->ActFrame == 1)
+        if (r->ActFrameRef() == 1)
         {
-            Audio::getInstance()->playASound(r->ActType);
-            if (r->Show.Effect != -1 || !r->Show.ShowStrings.empty())
+            Audio::getInstance()->playASound(r->ActTypeRef());
+            if (r->ShowRef().Effect != -1 || !r->ShowRef().ShowStrings.empty())
             {
                 showNumberAnimation(2, false);
-                r->Show.clear();
-                //r->ActFrame = 0;
+                r->ShowRef().clear();
+                //r->ActFrameRef() = 0;
                 continue;
             }
         }
@@ -2339,8 +2339,8 @@ bool BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /
         }
     }
 
-    r->ActFrame = 0;
-    r->ActType = -1;
+    r->ActFrameRef() = 0;
+    r->ActTypeRef() = -1;
     effect_frame_ = 0;
     effect_id_ = -1;
     effect_attack_area_type_ = -1;
@@ -2540,22 +2540,22 @@ void BattleScene::blockAnimation(Role* attacker, const std::vector<Role*>& roles
             int act_type = -1;
             for (int i = 0; i < 5; i++)
             {
-                if (r->FightFrame[i] > 0)
+                if (r->FightFrameRef()[i] > 0)
                 {
                     act_type = i;
                     break;
                 }
             }
-            r->ActType = act_type;
+            r->ActTypeRef() = act_type;
             if (act_type >= 0)
             {
-                r->ActFrame = frame % r->FightFrame[act_type];
+                r->ActFrameRef() = frame % r->FightFrameRef()[act_type];
             }
             else
             {
-                r->ActFrame = 0;
+                r->ActFrameRef() = 0;
             }
-            r->FaceTowards = calTowards(r->X(), r->Y(), attacker->X(), attacker->Y());
+            r->FaceTowardsRef() = calTowards(r->X(), r->Y(), attacker->X(), attacker->Y());
         }
         block_light_overlay_ = { valid_roles, frame, total_frames };
         drawAndPresent(1);
@@ -2597,11 +2597,11 @@ void BattleScene::blockAnimation(Role* attacker, const std::vector<Role*>& roles
             }
             block_role_offsets_[r] = { int(dx / length * dodge_dis * progress), int(dy / length * dodge_dis * progress) };
             int frame_count = 1;
-            if (r->ActType >= 0)
+            if (r->ActTypeRef() >= 0)
             {
-                frame_count = (std::max)(1, (int)r->FightFrame[r->ActType]);
+                frame_count = (std::max)(1, (int)r->FightFrameRef()[r->ActTypeRef()]);
             }
-            r->ActFrame = frame % frame_count;
+            r->ActFrameRef() = frame % frame_count;
         }
         drawAndPresent(1);
     }
@@ -2633,11 +2633,11 @@ void BattleScene::blockAnimation(Role* attacker, const std::vector<Role*>& roles
             int target_y = int(dy / length * rush_dis);
             block_role_offsets_[r] = { int(back_x + (target_x - back_x) * progress), int(back_y + (target_y - back_y) * progress) };
             int frame_count = 1;
-            if (r->ActType >= 0)
+            if (r->ActTypeRef() >= 0)
             {
-                frame_count = (std::max)(1, (int)r->FightFrame[r->ActType]);
+                frame_count = (std::max)(1, (int)r->FightFrameRef()[r->ActTypeRef()]);
             }
-            r->ActFrame = frame % frame_count;
+            r->ActFrameRef() = frame % frame_count;
         }
         drawAndPresent(1);
     }
@@ -2645,10 +2645,10 @@ void BattleScene::blockAnimation(Role* attacker, const std::vector<Role*>& roles
     {
         for (auto r : valid_roles)
         {
-            if (r->ActType >= 0)
+            if (r->ActTypeRef() >= 0)
             {
-                int role_frame_count = (std::max)(1, (int)r->FightFrame[r->ActType]);
-                r->ActFrame = frame * role_frame_count / attack_frames;
+                int role_frame_count = (std::max)(1, (int)r->FightFrameRef()[r->ActTypeRef()]);
+                r->ActFrameRef() = frame * role_frame_count / attack_frames;
             }
         }
         point_magic_overlay_.position = getPositionOnRender(attacker->X(), attacker->Y(), man_x_, man_y_);
@@ -2695,22 +2695,22 @@ void BattleScene::attackTimingSuccessAnimation(Role* attacker, Magic* magic, con
     } offset_guard{ this };
 
     int act_type = magic->MagicType;
-    if (act_type < 0 || act_type >= 5 || attacker->FightFrame[act_type] <= 0)
+    if (act_type < 0 || act_type >= 5 || attacker->FightFrameRef()[act_type] <= 0)
     {
         act_type = -1;
         for (int i = 0; i < 5; i++)
         {
-            if (attacker->FightFrame[i] > 0)
+            if (attacker->FightFrameRef()[i] > 0)
             {
                 act_type = i;
                 break;
             }
         }
     }
-    attacker->ActType = act_type;
+    attacker->ActTypeRef() = act_type;
     if (!valid_roles.empty())
     {
-        attacker->FaceTowards = calTowards(attacker->X(), attacker->Y(), valid_roles.front()->X(), valid_roles.front()->Y());
+        attacker->FaceTowardsRef() = calTowards(attacker->X(), attacker->Y(), valid_roles.front()->X(), valid_roles.front()->Y());
     }
 
     auto getTargetPosition = [this, &valid_roles]() -> Point
@@ -2751,8 +2751,8 @@ void BattleScene::attackTimingSuccessAnimation(Role* attacker, Magic* magic, con
             dy = 1;
         }
         block_role_offsets_[attacker] = { int(dx / length * back_dis * progress), int(dy / length * back_dis * progress) };
-        int frame_count = act_type >= 0 ? (std::max)(1, (int)attacker->FightFrame[act_type]) : 1;
-        attacker->ActFrame = frame % frame_count;
+        int frame_count = act_type >= 0 ? (std::max)(1, (int)attacker->FightFrameRef()[act_type]) : 1;
+        attacker->ActFrameRef() = frame % frame_count;
         drawAndPresent(1);
     }
     for (int frame = 0; frame < rush_frames; frame++)
@@ -2775,8 +2775,8 @@ void BattleScene::attackTimingSuccessAnimation(Role* attacker, Magic* magic, con
         int target_x = int(dx / length * rush_dis);
         int target_y = int(dy / length * rush_dis);
         block_role_offsets_[attacker] = { int(back_x + (target_x - back_x) * progress), int(back_y + (target_y - back_y) * progress) };
-        int frame_count = act_type >= 0 ? (std::max)(1, (int)attacker->FightFrame[act_type]) : 1;
-        attacker->ActFrame = frame % frame_count;
+        int frame_count = act_type >= 0 ? (std::max)(1, (int)attacker->FightFrameRef()[act_type]) : 1;
+        attacker->ActFrameRef() = frame % frame_count;
         drawAndPresent(1);
     }
     auto path = std::format("eft/eft{:03}", magic->EffectID);
@@ -2790,15 +2790,15 @@ void BattleScene::attackTimingSuccessAnimation(Role* attacker, Magic* magic, con
         }
         if (act_type >= 0)
         {
-            int role_frame_count = (std::max)(1, (int)attacker->FightFrame[act_type]);
-            attacker->ActFrame = frame * role_frame_count / effect_frames;
+            int role_frame_count = (std::max)(1, (int)attacker->FightFrameRef()[act_type]);
+            attacker->ActFrameRef() = frame * role_frame_count / effect_frames;
         }
         layer_magic_overlay_ = { magic, frame, effect_frames };
         drawAndPresent(1);
     }
     layer_magic_overlay_ = {};
-    attacker->ActFrame = 0;
-    attacker->ActType = -1;
+    attacker->ActFrameRef() = 0;
+    attacker->ActTypeRef() = -1;
     block_role_offsets_.clear();
 }
 
@@ -2818,8 +2818,8 @@ void BattleScene::resetBattleAnimationState()
     {
         if (r != nullptr)
         {
-            r->ActType = -1;
-            r->ActFrame = 0;
+            r->ActTypeRef() = -1;
+            r->ActFrameRef() = 0;
         }
     }
 }
@@ -2832,7 +2832,7 @@ void BattleScene::syncBattleRolesFromLayer()
         for (int y = 0; y < COORD_COUNT; y++)
         {
             auto r = role_layer_.data(x, y);
-            if (r != nullptr && r->HP > 0 && !r->Dead && std::find(layer_roles.begin(), layer_roles.end(), r) == layer_roles.end())
+            if (r != nullptr && r->HP > 0 && !r->DeadRef() && std::find(layer_roles.begin(), layer_roles.end(), r) == layer_roles.end())
             {
                 layer_roles.push_back(r);
             }
@@ -2937,16 +2937,16 @@ int BattleScene::calMagiclHurtAllEnemies(Role* r, Magic* m, bool simulation)
             int hurt = calMagicHurt(r, r2, m);
             if (!simulation)
             {
-                r2->Show.BattleHurt = hurt;
+                r2->ShowRef().BattleHurt = hurt;
                 if (m->HurtType == 0)
                 {
-                    auto temp = GameUtil::clamp(r2->Show.BattleHurt, -(r2->MaxHP - r2->HP), r2->HP);
-                    r->ExpGot += temp;
+                    auto temp = GameUtil::clamp(r2->ShowRef().BattleHurt, -(r2->MaxHP - r2->HP), r2->HP);
+                    r->ExpGotRef() += temp;
                     if (r2->HP == temp)
                     {
-                        r->ExpGot += temp / 2;
+                        r->ExpGotRef() += temp / 2;
                     }
-                    r2->Show.ProgressChange = -hurt / 5;
+                    r2->ShowRef().ProgressChange = -hurt / 5;
                 }
                 else if (m->HurtType == 1)
                 {
@@ -2954,7 +2954,7 @@ int BattleScene::calMagiclHurtAllEnemies(Role* r, Magic* m, bool simulation)
                     r2->MP = GameUtil::clamp(r2->MP - hurt, 0, r2->MaxMP);
                     r->MP = GameUtil::clamp(r->MP + hurt, 0, r->MaxMP);
                     int hurt1 = prevMP - r2->MP;
-                    r->ExpGot += hurt1 / 2;
+                    r->ExpGotRef() += hurt1 / 2;
                 }
             }
             else
@@ -3022,14 +3022,14 @@ void BattleScene::showNumberAnimation(int delay, bool floating, const std::vecto
     int single_loop_frames = 15;
     for (auto r : battle_roles_)
     {
-        if (!animated_changes.empty() || !r->Show.ShowStrings.empty())
+        if (!animated_changes.empty() || !r->ShowRef().ShowStrings.empty())
         {
             need_show = true;
         }
-        if (r->Show.Effect != -1)
+        if (r->ShowRef().Effect != -1)
         {
             need_show = true;
-            auto path = std::format("eft/eft{:03}", r->Show.Effect);
+            auto path = std::format("eft/eft{:03}", r->ShowRef().Effect);
             auto effect_count = TextureManager::getInstance()->getTextureGroupCount(path);
             single_loop_frames = (std::max)(single_loop_frames, effect_count);
         }
@@ -3073,17 +3073,17 @@ void BattleScene::showNumberAnimation(int delay, bool floating, const std::vecto
                     p = getPositionOnWindow(r->X(), r->Y(), man_x_, man_y_);
                 }
                 // 有越界保护，直接显示就好了
-                if (r->Show.Effect != -1)
+                if (r->ShowRef().Effect != -1)
                 {
-                    auto path = std::format("eft/eft{:03}", r->Show.Effect);
+                    auto path = std::format("eft/eft{:03}", r->ShowRef().Effect);
                     TextureManager::getInstance()->renderTexture(path, i_frame, p.x, p.y, { { 255, 255, 255, 255 }, 224 });
                 }
-                if (!r->Show.ShowStrings.empty())
+                if (!r->ShowRef().ShowStrings.empty())
                 {
                     int y_pos = -75;
-                    for (int i_show = 0; i_show < r->Show.ShowStrings.size(); i_show++)
+                    for (int i_show = 0; i_show < r->ShowRef().ShowStrings.size(); i_show++)
                     {
-                        auto& show_string = r->Show.ShowStrings[i_show];
+                        auto& show_string = r->ShowRef().ShowStrings[i_show];
                         int x = p.x - show_string.Size * show_string.Text.size() / 4;
                         int y = p.y - i_frame * 2 + y_pos;
                         if (!floating)
@@ -3158,7 +3158,7 @@ void BattleScene::renderExtraRoleInfo(Role* r, int x, int y)
 
 void BattleScene::renderShieldInfo(Role* r, int hp_x, int hp_y, int hp_max_w, double alpha)
 {
-    if (!expedition33_ || r == nullptr || r->Sheild <= 0)
+    if (!expedition33_ || r == nullptr || r->SheildRef() <= 0)
     {
         return;
     }
@@ -3166,7 +3166,7 @@ void BattleScene::renderShieldInfo(Role* r, int hp_x, int hp_y, int hp_max_w, do
     int tile_scale = (std::max)(1, TILE_W / TILE_W_0);
     int shield_size = 5 * tile_scale;
     int shield_gap = tile_scale;
-    int shield_count = r->Sheild;
+    int shield_count = r->SheildRef();
     int shield_x = hp_x;
     int shield_y = hp_y + 5 * tile_scale;
     for (int i = 0; i < shield_count; i++)
@@ -3197,7 +3197,7 @@ void BattleScene::clearDead()
     bool found_dead = false;
     for (auto r : roles_to_check)
     {
-        if (r->HP <= 0 || r->Dead)
+        if (r->HP <= 0 || r->DeadRef())
         {
             found_dead = true;
             break;
@@ -3210,12 +3210,12 @@ void BattleScene::clearDead()
 
     for (auto r : roles_to_check)
     {
-        if (r->HP <= 0 || r->Dead)
+        if (r->HP <= 0 || r->DeadRef())
         {
-            r->Dead = 1;
-            r->ActType = -1;
-            r->ActFrame = 0;
-            r->Show.clear();
+            r->DeadRef() = 1;
+            r->ActTypeRef() = -1;
+            r->ActFrameRef() = 0;
+            r->ShowRef().clear();
         }
     }
 
@@ -3233,11 +3233,11 @@ void BattleScene::clearDead()
 
     for (auto r : roles_to_check)
     {
-        if (r->HP <= 0 || r->Dead)
+        if (r->HP <= 0 || r->DeadRef())
         {
             r->setPosition(-1, -1);
             r->HP = 0;
-            r->Dead = 1;
+            r->DeadRef() = 1;
         }
     }
     syncBattleRolesFromLayer();
@@ -3271,7 +3271,7 @@ int BattleScene::getTeamMateCount(int team)
     int count = 0;
     for (auto r : battle_roles_)
     {
-        if (r->Team == team && !r->Dead)
+        if (r->Team == team && !r->DeadRef())
         {
             count++;
         }
@@ -3327,7 +3327,7 @@ void BattleScene::calExpGot()
     //还在场的人获得经验
     for (auto r : alive_teammate)
     {
-        r->ExpGot += info_->Exp / alive_teammate.size();
+        r->ExpGotRef() += info_->Exp / alive_teammate.size();
     }
 
     auto show_exp = std::make_shared<ShowExp>();
@@ -3359,20 +3359,20 @@ void BattleScene::calExpGot()
         if (r->Level >= Role::getMaxValue()->Level)
         {
             //已满级，全加到物品经验
-            r->ExpForItem += r->ExpGot;
+            r->ExpForItem += r->ExpGotRef();
         }
         else if (item)
         {
             //未满级，平分经验
-            r->Exp += r->ExpGot / 2;
-            r->ExpForItem += r->ExpGot / 2;
+            r->Exp += r->ExpGotRef() / 2;
+            r->ExpForItem += r->ExpGotRef() / 2;
         }
         else
         {
             //其余情况全加到人物经验
-            r->Exp += r->ExpGot;
+            r->Exp += r->ExpGotRef();
         }
-        r->ExpForMakeItem += r->ExpGot;
+        r->ExpForMakeItem += r->ExpGotRef();
 
         //避免越界
         if (r->Exp < r0.Exp)
@@ -3449,7 +3449,7 @@ void BattleScene::setupRolePosition(Role* r, int team, int x, int y)
     r->setPosition(x, y);
     r->Team = team;
     readFightFrame(r);
-    r->FaceTowards = rand_.rand_int(4);
+    r->FaceTowardsRef() = rand_.rand_int(4);
     battle_roles_.push_back(r);
 }
 
@@ -3481,44 +3481,44 @@ void BattleScene::receiveAction(Role* r)
     waitThis->run();
     // 这里返回后，就已经获得action
     action.print();
-    r->Network_Action = action.Action;
-    r->Network_ActionX = action.ActionX;
-    r->Network_ActionY = action.ActionY;
-    r->Network_Item = Save::getInstance()->getItem(action.itemID);
-    r->Network_Magic = Save::getInstance()->getMagic(action.magicID);
-    r->Network_MoveX = action.MoveX;
-    r->Network_MoveY = action.MoveY;
-    r->Networked = true;
+    r->Network_ActionRef() = action.Action;
+    r->Network_ActionXRef() = action.ActionX;
+    r->Network_ActionYRef() = action.ActionY;
+    r->Network_ItemRef() = Save::getInstance()->getItem(action.itemID);
+    r->Network_MagicRef() = Save::getInstance()->getMagic(action.magicID);
+    r->Network_MoveXRef() = action.MoveX;
+    r->Network_MoveYRef() = action.MoveY;
+    r->NetworkedRef() = true;
 }
 
 void BattleScene::sendAction(Role* r)
 {
-    if (r->Network_Action == -1)
+    if (r->Network_ActionRef() == -1)
     {
         return;
     }
     BattleNetwork::SerializableBattleAction action;
-    action.Action = r->Network_Action;
-    action.ActionX = r->Network_ActionX;
-    action.ActionY = r->Network_ActionY;
-    if (r->Network_Item)
+    action.Action = r->Network_ActionRef();
+    action.ActionX = r->Network_ActionXRef();
+    action.ActionY = r->Network_ActionYRef();
+    if (r->Network_ItemRef())
     {
-        action.itemID = r->Network_Item->ID;
+        action.itemID = r->Network_ItemRef()->ID;
     }
     else
     {
         action.itemID = -1;
     }
-    if (r->Network_Magic)
+    if (r->Network_MagicRef())
     {
-        action.magicID = r->Network_Magic->ID;
+        action.magicID = r->Network_MagicRef()->ID;
     }
     else
     {
         action.magicID = 0;
     }
-    action.MoveX = r->Network_MoveX;
-    action.MoveY = r->Network_MoveY;
+    action.MoveX = r->Network_MoveXRef();
+    action.MoveY = r->Network_MoveYRef();
     action.print();
     network_->sendMyAction(action);
 }

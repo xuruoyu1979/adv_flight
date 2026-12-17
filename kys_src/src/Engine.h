@@ -300,6 +300,20 @@ private:
     bool renderer_self_ = false;
 
     std::unordered_map<std::string, Texture*> tex_map_;
+    std::unordered_map<std::string, std::pair<int,int>> pending_assist_;   // adv_kys: lazy assist textures
+
+    Texture* ensureAssist(const std::string& name)
+    {
+        auto it = pending_assist_.find(name);
+        if (it == pending_assist_.end()) return tex_map_[name];
+        int w = it->second.first, h = it->second.second;
+        pending_assist_.erase(it);
+        int64_t pixfmt = 0;
+        SDL_GetNumberProperty(SDL_GetTextureProperties(tex_), SDL_PROP_TEXTURE_FORMAT_NUMBER, pixfmt);
+        Texture* t = createTexture((SDL_PixelFormat)pixfmt, TEXTUREACCESS_TARGET, w, h);
+        tex_map_[name] = t;
+        return t;
+    }
 
 public:
     int init(void* handle = nullptr, int handle_type = 0, int maximized = 0, const std::string& str = "", int fullscreen = 0);
@@ -383,7 +397,12 @@ public:
 
     Texture* getMainTexture() const { return tex_; }
 
-    void getAssistTextureSize(const std::string& name, int& w, int& h) { getTextureSize(tex_map_[name], w, h); }
+    void getAssistTextureSize(const std::string& name, int& w, int& h)
+    {
+        auto it = pending_assist_.find(name);
+        if (it != pending_assist_.end()) { w = it->second.first; h = it->second.second; return; }
+        getTextureSize(tex_map_[name], w, h);
+    }
 
 private:
     Texture* createTexture(PixelFormat pix_fmt, TextureAccess a, int w, int h) const;
@@ -475,8 +494,8 @@ public:
     //除了纹理管理器和字体管理器，其余的类都只能使用string来标识纹理，避免泄露
     void createRenderedTexture(const std::string& name, int w, int h);
     void renderTextureToMain(const std::string& name);
-    Texture* getTexture(const std::string& name) { return tex_map_[name]; }
-    void setRenderTarget(const std::string& name) { setRenderTarget(tex_map_[name]); }
+    Texture* getTexture(const std::string& name) { return ensureAssist(name); }
+    void setRenderTarget(const std::string& name) { setRenderTarget(ensureAssist(name)); }
 
     //声音相关
 private:

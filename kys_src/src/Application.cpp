@@ -42,6 +42,7 @@ int Application::run()
         LOG("Engine initialization failed: {}\n", SDL_GetError());
         return 1;
     }
+    LOG("[kys] after engine->init: free={} largest={}\n", kys_heap_free(), kys_heap_largest());
     engine->setWindowTitle(title_);
     engine->addEventWatch([](void*, EngineEvent* e) -> bool
         {
@@ -69,6 +70,7 @@ int Application::run()
     int render_height = (std::max)(1, game->getInt("game", "render_height", UI_HEIGHT));
     engine->createAssistTexture("scene", render_width, render_height);
 
+    LOG("[kys] after scene tex: free={} largest={}\n", kys_heap_free(), kys_heap_largest());
     config();
 
     RunNode::addIntoDrawTop(DayNightSystem::getInstance());

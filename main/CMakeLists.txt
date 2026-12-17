@@ -88,6 +88,7 @@ set(ADV_SRCS
     "sdl3_keyboard.cpp"
     "sdl3_audio.cpp"
     "sdl3_ttf.cpp"
+    "kys_new.cpp"
     "sdl3_image.cpp"
 )
 

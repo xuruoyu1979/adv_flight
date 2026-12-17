@@ -79,8 +79,8 @@ public:
             color = c;
             if (r)
             {
-                PaperPos = r->Pos;
-                Pos = r->Pos;
+                PaperPos = r->PosRef();
+                Pos = r->PosRef();
                 Pos.x -= 7.5 * Font::getTextDrawSize(Text);
                 Pos.y -= 50;
             }
@@ -151,15 +151,15 @@ public:
 
     bool canWalk90(Pointf p, Role* r, int dis = -1)
     {
-        if (r->Pos.z > 1) { return true; }
+        if (r->PosRef().z > 1) { return true; }
         if (dis == -1) { dis = TILE_W * 1.5; }
         for (auto r1 : battle_roles_)
         {
-            if (r1 == r || r1->Dead) { continue; }
-            double dis1 = EuclidDis(p, r1->Pos);
+            if (r1 == r || r1->DeadRef()) { continue; }
+            double dis1 = EuclidDis(p, r1->PosRef());
             if (dis1 < dis)
             {
-                double dis0 = EuclidDis(r->Pos, r1->Pos);
+                double dis0 = EuclidDis(r->PosRef(), r1->PosRef());
                 if (dis0 >= dis1) { return false; }
             }
         }

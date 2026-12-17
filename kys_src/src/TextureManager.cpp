@@ -124,6 +124,33 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
             info_.zip.openRead(path + ".zip");
         }
 
+        // adv_kys: for directory groups with an index.ka file, derive the
+        // texture count from the index size instead of listing the directory
+        // (smap has 3600+ files; listing them would need hundreds of KB).
+        bool fast_count = false;
+        {
+            std::FILE* kf = nullptr;
+            if (!info_.zip.opened())
+            {
+                std::string ka = info_.path + "/index.ka";
+                kf = std::fopen(ka.c_str(), "rb");
+            }
+            if (kf)
+            {
+                std::fseek(kf, 0, SEEK_END);
+                long sz = std::ftell(kf);
+                std::fclose(kf);
+                if (sz > 0)
+                {
+                    fast_count = true;
+                    count_ = (int)(sz / 4);
+                    if (filefunc::fileExist(info_.path + "/0.png")) { info_.ext_ = ".png"; }
+                    else if (filefunc::fileExist(info_.path + "/0.webp")) { info_.ext_ = ".webp"; }
+                }
+            }
+        }
+        if (!fast_count)
+        {
         std::vector<std::string> files;
         if (info_.zip.opened())
         {
@@ -168,76 +195,36 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
         if (!image_ext.empty())
         {
             info_.ext_ = "." + image_ext;
+            files.clear(); files.shrink_to_fit();
         }
-
-        group_.assign((size_t)(std::max)(0, max_num + 1), nullptr);
-        dx_.assign(group_.size(), 0);
-        dy_.assign(group_.size(), 0);
-
-        std::string index_txt;
-        if (info_.zip.opened())
-        {
-            index_txt = info_.zip.readFile("index.txt");
+        count_ = (std::max)(0, max_num + 1);
         }
-        else
         {
-            auto filename = info_.path + "/index.txt";
-            if (filefunc::fileExist(filename))
-            {
-                index_txt = filefunc::readFileToString(filename);
-            }
-        }
-
-        if (!index_txt.empty())
-        {
-            for (auto& line : strfunc::splitString(index_txt, "\n"))
-            {
-                strfunc::replaceAllSubStringRef(line, "\r", "");
-                auto nums = strfunc::findNumbers<int>(line);
-                if (nums.size() >= 3)
-                {
-                    int idx = nums[0];
-                    if (idx >= 0 && idx < (int)group_.size())
-                    {
-                        dx_[idx] = (int16_t)nums[1];
-                        dy_[idx] = (int16_t)nums[2];
-                    }
-                }
-            }
-        }
-        else
-        {
-            std::vector<short> offset;
             if (info_.zip.opened())
             {
-                std::string index_ka = info_.zip.readFile("index.ka");
-                offset.resize(index_ka.size() / 2);
-                memcpy(offset.data(), index_ka.data(), offset.size() * 2);
+                std::string itxt = info_.zip.readFile("index.txt");
+                std::string ika = info_.zip.readFile("index.ka");
+                index_kind_ = !ika.empty() ? 1 : (!itxt.empty() ? 2 : 0);
             }
             else
             {
-                filefunc::readFileToVector((info_.path + "/index.ka").c_str(), offset);
-            }
-            int n = (std::min)(int(group_.size()), int(offset.size() / 2));
-            for (int i = 0; i < n; i++)
-            {
-                dx_[i] = offset[i * 2];
-                dy_[i] = offset[i * 2 + 1];
+                if (filefunc::fileExist(info_.path + "/index.ka")) { index_kind_ = 1; }
+                else if (filefunc::fileExist(info_.path + "/index.txt")) { index_kind_ = 2; }
+                else { index_kind_ = 0; }
             }
         }
-
         if (info_.zip.opened())
         {
-            LOG("Load texture group from file: {}.zip, {} textures\n", info_.path, group_.size());
+            LOG("Load texture group from file: {}.zip, {} textures\n", info_.path, count_);
         }
         else
         {
-            LOG("Load texture group from path: {}, {} textures\n", info_.path, group_.size());
+            LOG("Load texture group from path: {}, {} textures\n", info_.path, count_);
         }
     }
     if (load_all)
     {
-        for (int i = 0; i < (int)group_.size(); i++)
+        for (int i = 0; i < count_; i++)
         {
             auto w = getWrapper(i);
             if (w) { w->load(); }
@@ -254,36 +241,104 @@ void TextureManager::unloadGroup(const std::string& path)
 {
     auto it = getInstance()->map_.find(path);
     if (it == getInstance()->map_.end()) return;
-    for (auto* w : it->second.group_)
+    auto& g = it->second;
+    for (auto& kv : g.wrappers_)
     {
-        if (w) w->unload();
+        auto* w = kv.second;
+        if (w) { w->unload(); delete w; }
     }
+    g.wrappers_.clear();
+    g.index_kind_ = 0;
+    g.inited_ = 0;
 }
 
 TextureManager::~TextureManager()
 {
     for (auto& m : map_)
     {
-        for (auto& t : m.second.group_)
+        for (auto& kv : m.second.wrappers_)
         {
-            delete t;
+            delete kv.second;
         }
     }
 }
 
 TextureWarpper* TextureGroup::getWrapper(int idx)
 {
-    if (idx < 0 || idx >= (int)group_.size()) return nullptr;
-    auto& w = group_[idx];
-    if (!w)
-    {
-        w = new TextureWarpper();
-        w->dx = (idx < (int)dx_.size()) ? dx_[idx] : 0;
-        w->dy = (idx < (int)dy_.size()) ? dy_[idx] : 0;
-        w->group_info_ = &info_;
-        w->num_ = idx;
-    }
+    if (idx < 0 || idx >= count_) return nullptr;
+    auto it = wrappers_.find(idx);
+    if (it != wrappers_.end()) return it->second;
+    auto* w = new TextureWarpper();
+    int dx = 0, dy = 0;
+    readOffset(idx, dx, dy);
+    w->dx = dx;
+    w->dy = dy;
+    w->group_info_ = &info_;
+    w->num_ = idx;
+    wrappers_[idx] = w;
     return w;
+}
+
+void TextureGroup::readOffset(int idx, int& dx, int& dy) const
+{
+    dx = dy = 0;
+    if (index_kind_ == 0) return;
+    if (info_.zip.opened())
+    {
+        // dev/zip mode: read the index from the zip archive
+        std::string index_ka = info_.zip.readFile("index.ka");
+        if (!index_ka.empty())
+        {
+            size_t off = (size_t)idx * 4;
+            if (off + 4 <= index_ka.size())
+            {
+                dx = (int16_t)((uint8_t)index_ka[off] | ((uint8_t)index_ka[off + 1] << 8));
+                dy = (int16_t)((uint8_t)index_ka[off + 2] | ((uint8_t)index_ka[off + 3] << 8));
+            }
+            return;
+        }
+        std::string it = info_.zip.readFile("index.txt");
+        std::string line;
+        for (size_t p = 0; p < it.size(); )
+        {
+            size_t e = it.find('\n', p); if (e == std::string::npos) e = it.size();
+            line.assign(it, p, e - p); p = e + 1;
+            auto nums = strfunc::findNumbers<int>(line);
+            if (nums.size() >= 3 && nums[0] == idx) { dx = nums[1]; dy = nums[2]; return; }
+        }
+        return;
+    }
+    if (index_kind_ == 1)
+    {
+        std::FILE* f = std::fopen((info_.path + "/index.ka").c_str(), "rb");
+        if (!f) return;
+        if (std::fseek(f, (long)idx * 4, SEEK_SET) == 0)
+        {
+            uint8_t b[4];
+            if (std::fread(b, 1, 4, f) == 4)
+            {
+                dx = (int16_t)(b[0] | (b[1] << 8));
+                dy = (int16_t)(b[2] | (b[3] << 8));
+            }
+        }
+        std::fclose(f);
+        return;
+    }
+    // index.txt: small text file
+    std::FILE* f = std::fopen((info_.path + "/index.txt").c_str(), "rb");
+    if (!f) return;
+    char buf[256];
+    while (std::fgets(buf, sizeof(buf), f))
+    {
+        auto nums = strfunc::findNumbers<int>(std::string(buf));
+        if (nums.size() >= 3 && nums[0] == idx)
+        {
+            dx = nums[1];
+            dy = nums[2];
+            break;
+        }
+    }
+    std::fclose(f);
 }
 
 TextureWarpper* TextureManager::getTexture(const std::string& path, int num)
@@ -296,10 +351,6 @@ TextureWarpper* TextureManager::getTexture(const std::string& path, int num)
         return nullptr;
     }
     //纹理信息
-    if (num < 0 || num >= v.group_.size())
-    {
-        return nullptr;
-    }
     return v.getWrapper(num);
 }
 
@@ -310,7 +361,7 @@ int TextureManager::getTextureGroupCount(const std::string& path)
     {
         v.init(path_ + "/" + path, load_from_path_, load_all_);
     }
-    return v.group_.size();
+    return v.count_;
 }
 
 TextureGroup* TextureManager::getTextureGroup(const std::string& path)

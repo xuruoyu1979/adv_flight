@@ -53,20 +53,20 @@ void BattleSceneSekiro::draw()
 
 void BattleSceneSekiro::adjustClassicRoleDrawInfo(Role* role, ClassicDrawInfo& info)
 {
-    if (role->ActType < 0 || role->ActType > 4)
+    if (role->ActTypeRef() < 0 || role->ActTypeRef() > 4)
     {
         auto path = std::format("walk/walk{:03}", role->HeadID);
         int count_for_one = TextureManager::getInstance()->getTextureGroupCount(path) / 4;
         if (count_for_one > 0)
         {
             info.path = path;
-            info.num = role->FaceTowards * count_for_one + (role->WalkingStep / 5) % count_for_one;
+            info.num = role->FaceTowardsRef() * count_for_one + (role->WalkingStepRef() / 5) % count_for_one;
         }
     }
-    if (role->Breathless && role->HP > 0)
+    if (role->BreathlessRef() && role->HP > 0)
     {
         info.breathless = 1;
-        info.rot2 = role->CoolDown;
+        info.rot2 = role->CoolDownRef();
     }
 }
 
@@ -98,7 +98,7 @@ void BattleSceneSekiro::updateFrame()
     updatePaperCamera();
     auto engine = Engine::getInstance();
     auto r = role_;
-    //LOG("{},{}, {},{}\n", r->Velocity.x, r->Velocity.y, r->Acceleration.x, r->Acceleration.y);
+    //LOG("{},{}, {},{}\n", r->VelocityRef().x, r->VelocityRef().y, r->AccelerationRef().x, r->AccelerationRef().y);
     //show_auto_->setVisible(r->Auto);
     if (shake_ > 0)
     {
@@ -116,13 +116,13 @@ void BattleSceneSekiro::updateFrame()
     decreaseToZero(sword_light_);
     if (close_up_ == 0)
     {
-        if (r->Dead)
+        if (r->DeadRef())
         {
             for (auto r1 : battle_roles_)
             {
-                if (r1->Team == 0 && r1->Dead == 0)
+                if (r1->Team == 0 && r1->DeadRef() == 0)
                 {
-                    pos_ = r1->Pos;
+                    pos_ = r1->PosRef();
                 }
             }
             //engine->gameControllerRumble(65535, 65535, 1000);
@@ -130,15 +130,15 @@ void BattleSceneSekiro::updateFrame()
         else
         {
             //如果没有特写，主角位置就是当前的pos
-            pos_ = r->Pos;
+            pos_ = r->PosRef();
         }
     }
 
-    Pointf pos = r->Pos;
+    Pointf pos = r->PosRef();
     double speed = std::min(4.0, r->Speed / 30.0);
-    if (r->Dead == 0)
+    if (r->DeadRef() == 0)
     {
-        if (r->Frozen == 0 && r->CoolDown == 0 && r->Breathless == 0)
+        if (r->FrozenRef() == 0 && r->CoolDownRef() == 0 && r->BreathlessRef() == 0)
         {
             //if (current_frame_ % 3 == 0)
             {
@@ -168,7 +168,7 @@ void BattleSceneSekiro::updateFrame()
                         axis_y = GameUtil::clamp(axis_y, -20000, 20000);
                         Pointf axis{ float(axis_x), float(axis_y) };
                         axis *= 1.0 / 20000;
-                        r->RealTowards = axis;
+                        r->RealTowardsRef() = axis;
                         axis.normTo(speed);
                         pos += axis;
                     }
@@ -176,22 +176,22 @@ void BattleSceneSekiro::updateFrame()
                     if (engine->checkKeyPress(keys_.Left) || engine->checkKeyPress(K_LEFT))
                     {
                         direct.x = -1;
-                        r->FaceTowards = Towards_LeftDown;
+                        r->FaceTowardsRef() = Towards_LeftDown;
                     }
                     if (engine->checkKeyPress(keys_.Right) || engine->checkKeyPress(K_RIGHT))
                     {
                         direct.x = 1;
-                        r->FaceTowards = Towards_RightUp;
+                        r->FaceTowardsRef() = Towards_RightUp;
                     }
                     if (engine->checkKeyPress(keys_.Up) || engine->checkKeyPress(K_UP))
                     {
                         direct.y = -1;
-                        r->FaceTowards = Towards_LeftUp;
+                        r->FaceTowardsRef() = Towards_LeftUp;
                     }
                     if (engine->checkKeyPress(keys_.Down) || engine->checkKeyPress(K_DOWN))
                     {
                         direct.y = 1;
-                        r->FaceTowards = Towards_RightDown;
+                        r->FaceTowardsRef() = Towards_RightDown;
                     }
                     direct.normTo(speed);
                     pos += direct;
@@ -201,21 +201,21 @@ void BattleSceneSekiro::updateFrame()
         }
         if (!usePaperPresentation() && (engine->checkKeyPress(keys_.Up) && engine->checkKeyPress(keys_.Right) || engine->checkKeyPress(K_UP) && engine->checkKeyPress(K_RIGHT)))
         {
-            r->FaceTowards = Towards_RightUp;
+            r->FaceTowardsRef() = Towards_RightUp;
         }
         if (!usePaperPresentation() && (engine->checkKeyPress(keys_.Down) && engine->checkKeyPress(keys_.Left) || engine->checkKeyPress(K_DOWN) && engine->checkKeyPress(K_LEFT)))
         {
-            r->FaceTowards = Towards_LeftDown;
+            r->FaceTowardsRef() = Towards_LeftDown;
         }
         //实际的朝向可以不能走到
-        if (pos.x != r->Pos.x || pos.y != r->Pos.y)
+        if (pos.x != r->PosRef().x || pos.y != r->PosRef().y)
         {
-            r->RealTowards = pos - r->Pos;
-            r->WalkingStep++;
+            r->RealTowardsRef() = pos - r->PosRef();
+            r->WalkingStepRef()++;
         }
         if (canWalk90(pos, r))
         {
-            r->Pos = pos;
+            r->PosRef() = pos;
         }
 
         // 初始化武功
@@ -280,7 +280,7 @@ void BattleSceneSekiro::updateFrame()
             switch_magic_ = 20;
         }
         decreaseToZero(switch_magic_);
-        if (r->Frozen == 0 && r->CoolDown == 0)
+        if (r->FrozenRef() == 0 && r->CoolDownRef() == 0)
         {
             int index = -1;
             //0攻击，5防御，3闪身，其他不处理
@@ -305,52 +305,52 @@ void BattleSceneSekiro::updateFrame()
             {
                 r->Auto = 0;
             }
-            if (index == 0 && (r->OperationCount >= 3 || current_frame_ - r->PreActTimer > 60))
+            if (index == 0 && (r->OperationCountRef() >= 3 || current_frame_ - r->PreActTimerRef() > 60))
             {
-                r->OperationCount = 0;
+                r->OperationCountRef() = 0;
             }
-            if (index >= 0 && index == r->OperationType)
+            if (index >= 0 && index == r->OperationTypeRef())
             {
-                r->OperationCount++;
+                r->OperationCountRef()++;
             }
-            if (index != r->OperationType)
+            if (index != r->OperationTypeRef())
             {
-                r->OperationCount = 0;
+                r->OperationCountRef() = 0;
             }
 
             if (index >= 0)
             {
-                r->OperationType = index;
+                r->OperationTypeRef() = index;
                 //equip_magics_[index]->setState(NodePass);
                 auto m = magic[0];
-                r->UsingItem = nullptr;
-                r->ActFrame = 0;
-                r->HaveAction = 1;
+                r->UsingItemRef() = nullptr;
+                r->ActFrameRef() = 0;
+                r->HaveActionRef() = 1;
                 if (m)
                 {
                     //攻击动作有冷却
                     if (index == 0 || index == 5)
                     {
-                        r->ActType = m->MagicType;
-                        r->UsingMagic = m;
+                        r->ActTypeRef() = m->MagicType;
+                        r->UsingMagicRef() = m;
                     }
-                    r->CoolDown = calCoolDown(m->MagicType, index, r);
+                    r->CoolDownRef() = calCoolDown(m->MagicType, index, r);
                 }
                 else
                 {
                     //防御无冷却
-                    r->CoolDown = 0;
+                    r->CoolDownRef() = 0;
                 }
-                if (r->OperationCount >= 3 && index == 0)
+                if (r->OperationCountRef() >= 3 && index == 0)
                 {
-                    r->CoolDown *= 2;
+                    r->CoolDownRef() *= 2;
                 }
             }
-            if (r->OperationType == 5 && index < 0)
+            if (r->OperationTypeRef() == 5 && index < 0)
             {
-                r->OperationType = 0;    //防御必须按住
+                r->OperationTypeRef() = 0;    //防御必须按住
             }
-            //LOG("{},p\n", r->OperationCount);
+            //LOG("{},p\n", r->OperationCountRef());
         }
     }
     backRun1();
@@ -396,7 +396,7 @@ void BattleSceneSekiro::onEntrance()
             r->setPositionOnly(info_->EnemyX[i], info_->EnemyY[i]);
             r->Team = 1;
             readFightFrame(r);
-            r->FaceTowards = rand_.rand_int(4);
+            r->FaceTowardsRef() = rand_.rand_int(4);
             man_x_ = r->X();
             man_y_ = r->Y();
         }
@@ -407,7 +407,7 @@ void BattleSceneSekiro::onEntrance()
     {
         setRoleInitState(r);
     }
-    pos_ = enemies_[0]->Pos;
+    pos_ = enemies_[0]->PosRef();
 
     //敌人按能力从低到高，依次出场
     std::sort(enemies_.begin(), enemies_.end(), [](Role* l, Role* r)
@@ -537,7 +537,7 @@ void BattleSceneSekiro::backRun1()
     }
     for (auto r : battle_roles_)
     {
-        r->HurtThisFrame = 0;
+        r->HurtThisFrameRef() = 0;
         for (auto m : r->getLearnedMagics())
         {
             if (special_magic_effect_every_frame_.count(m->Name))
@@ -545,111 +545,111 @@ void BattleSceneSekiro::backRun1()
                 special_magic_effect_every_frame_[m->Name](r);
             }
         }
-        decreaseToZero(r->Frozen);
-        decreaseToZero(r->Shake);
+        decreaseToZero(r->FrozenRef());
+        decreaseToZero(r->ShakeRef());
         decreaseToZero(r->Posture, 0.05);
-        decreaseToZero(r->Breathless);
-        if (r->Posture >= MAX_POSTURE && r->Breathless == 0)
+        decreaseToZero(r->BreathlessRef());
+        if (r->Posture >= MAX_POSTURE && r->BreathlessRef() == 0)
         {
             //气绝状态
-            r->Breathless = 300;
-            r->Shake = 300;
+            r->BreathlessRef() = 300;
+            r->ShakeRef() = 300;
         }
-        if (r->Frozen == 0)
+        if (r->FrozenRef() == 0)
         {
             //主角的行走不在此控制
-            if (r != role_ && !r->Dead && r->Velocity.norm() > 0 && r->Pos.z <= 0)
+            if (r != role_ && !r->DeadRef() && r->VelocityRef().norm() > 0 && r->PosRef().z <= 0)
             {
-                r->WalkingStep++;
+                r->WalkingStepRef()++;
             }
             //更新速度，加速度，力学位置
             {
                 double rate = 1.0;
-                auto p = r->Pos + r->Velocity;
+                auto p = r->PosRef() + r->VelocityRef();
                 int dis = -1;
-                if (r->OperationType == 3) { dis = 1; }
+                if (r->OperationTypeRef() == 3) { dis = 1; }
                 if (canWalk90(p, r, dis))
                 {
-                    r->Pos = p;
+                    r->PosRef() = p;
                 }
                 else
                 {
-                    r->Velocity = { 0, 0, 0 };
+                    r->VelocityRef() = { 0, 0, 0 };
                 }
-                //r->FaceTowards = rand_.rand() * 4;
-                if (r->Pos.z < 0)
+                //r->FaceTowardsRef() = rand_.rand() * 4;
+                if (r->PosRef().z < 0)
                 {
-                    r->Pos.z = 0;
+                    r->PosRef().z = 0;
                 }
-                if (r->Pos.z <= 0 && r->Velocity.norm() != 0)
+                if (r->PosRef().z <= 0 && r->VelocityRef().norm() != 0)
                 {
-                    auto f = -r->Velocity;
+                    auto f = -r->VelocityRef();
                     f.z = 0;
-                    //if (r->Velocity.z == 0)
+                    //if (r->VelocityRef().z == 0)
                     {
                         f.normTo(friction_);    //摩擦力
                     }
-                    r->Acceleration = { f.x, f.y, gravity_ };
+                    r->AccelerationRef() = { f.x, f.y, gravity_ };
                 }
                 else
                 {
-                    r->Acceleration = { 0, 0, gravity_ };
+                    r->AccelerationRef() = { 0, 0, gravity_ };
                 }
-                auto prev_v = r->Velocity;
-                r->Velocity += r->Acceleration;
+                auto prev_v = r->VelocityRef();
+                r->VelocityRef() += r->AccelerationRef();
                 //摩擦力不可反向的修正
-                if (prev_v.x * r->Velocity.x < 0)
+                if (prev_v.x * r->VelocityRef().x < 0)
                 {
-                    r->Velocity.x = 0;
+                    r->VelocityRef().x = 0;
                 }
-                if (prev_v.y * r->Velocity.y < 0)
+                if (prev_v.y * r->VelocityRef().y < 0)
                 {
-                    r->Velocity.y = 0;
+                    r->VelocityRef().y = 0;
                 }
-                if (r->Pos.z == 0)
+                if (r->PosRef().z == 0)
                 {
-                    r->Velocity.z = 0;
+                    r->VelocityRef().z = 0;
                 }
-                if (r->Velocity.norm() < 0.1)
+                if (r->VelocityRef().norm() < 0.1)
                 {
-                    r->Velocity.x = 0;
-                    r->Velocity.y = 0;
+                    r->VelocityRef().x = 0;
+                    r->VelocityRef().y = 0;
                 }
             }
         }
         //else
         //{
-        //    r->Velocity = { 0, 0 };
+        //    r->VelocityRef() = { 0, 0 };
         //    if (r->HP <= 0)
         //    {
-        //        r->Dead = 1;
+        //        r->DeadRef() = 1;
         //        //此处只为严格化，但与击退部分可能冲突
         //    }
         //}
-        decreaseToZero(r->CoolDown);
-        if (r->OperationType == 5)
+        decreaseToZero(r->CoolDownRef());
+        if (r->OperationTypeRef() == 5)
         {
             //防御需要持续按住
         }
-        else if (r->CoolDown == 0)
+        else if (r->CoolDownRef() == 0)
         {
-            if (!r->Dead)
+            if (!r->DeadRef())
             {
                 if (current_frame_ % 3 == 0)
                 {
                     r->PhysicalPower += 1;
                 }
                 r->MP += 1;
-                r->ActFrame = 0;
+                r->ActFrameRef() = 0;
             }
-            //r->OperationType = -1;
-            r->ActType = -1;
-            r->HaveAction = 0;
+            //r->OperationTypeRef() = -1;
+            r->ActTypeRef() = -1;
+            r->HaveActionRef() = 0;
         }
 
-        decreaseToZero(r->HurtFrame);
-        decreaseToZero(r->Attention);
-        decreaseToZero(r->Invincible);
+        decreaseToZero(r->HurtFrameRef());
+        decreaseToZero(r->AttentionRef());
+        decreaseToZero(r->InvincibleRef());
     }
     {
         int current_frame2 = current_frame_;
@@ -682,18 +682,18 @@ void BattleSceneSekiro::backRun1()
             {
                 //追踪
                 double n = ae.Velocity.norm();
-                auto p = (r->Pos - ae.Pos).normTo(n / 20.0);
+                auto p = (r->PosRef() - ae.Pos).normTo(n / 20.0);
                 ae.Velocity += p;
                 ae.Velocity.normTo(n);
             }
             //是否打中了敌人
-            if (r && !r->HurtFrame
-                && !r->Invincible
-                && r->Dead == 0
+            if (r && !r->HurtFrameRef()
+                && !r->InvincibleRef()
+                && r->DeadRef() == 0
                 && ae.Attacker
                 && r->Team != ae.Attacker->Team
                 && ae.Defender.count(r) == 0
-                && EuclidDis(r->Pos, ae.Pos) < TILE_W * 2)
+                && EuclidDis(r->PosRef(), ae.Pos) < TILE_W * 2)
             {
                 if (ae.UsingMagic && ae.OperationType != 5)
                 {
@@ -702,8 +702,8 @@ void BattleSceneSekiro::backRun1()
                 ae.Defender[r]++;
                 shake_ = 5;
                 //sword_light_ = 10;
-                //r->Frozen = 20;
-                //r->Shake = 20;
+                //r->FrozenRef() = 20;
+                //r->ShakeRef() = 20;
                 //slow_ = 1;
                 if (ae.OperationType == 0)
                 {
@@ -738,7 +738,7 @@ void BattleSceneSekiro::backRun1()
     //此处计算累积伤害
     for (auto r : battle_roles_)
     {
-        int hurt = r->HurtThisFrame;
+        int hurt = r->HurtThisFrameRef();
         if (hurt > 0)
         {
             TextEffect te;
@@ -760,18 +760,18 @@ void BattleSceneSekiro::backRun1()
             if (r->HP <= 0)
             {
                 //LOG("{} has been beat\n", r->Name);
-                r->Dead = 1;
+                r->DeadRef() = 1;
                 r->HP = 0;
-                //r->Velocity = r->Pos - ae1.Attacker->Pos;
-                r->Velocity.normTo(15);    //因为已经有击退速度，可以直接利用
-                r->Velocity.z = 12;
-                r->Velocity.normTo(std::min(hurt / 2.0, 30.0));
-                //r->Velocity.normTo(hurt / 2.0);
-                r->Frozen = 5;
+                //r->VelocityRef() = r->PosRef() - ae1.Attacker->PosRef();
+                r->VelocityRef().normTo(15);    //因为已经有击退速度，可以直接利用
+                r->VelocityRef().z = 12;
+                r->VelocityRef().normTo(std::min(hurt / 2.0, 30.0));
+                //r->VelocityRef().normTo(hurt / 2.0);
+                r->FrozenRef() = 5;
                 x_ = rand_.rand_int(2) - rand_.rand_int(2);
                 y_ = rand_.rand_int(2) - rand_.rand_int(2);
                 //dying_ = r;
-                pos_ = r->Pos;
+                pos_ = r->PosRef();
                 frozen_ = 5;
                 shake_ = 10;
                 paper_shake_ = 10;
@@ -817,9 +817,9 @@ void BattleSceneSekiro::backRun1()
                 battle_roles_.push_back(enemies_.front());
                 head_boss_[0]->setRole(enemies_.front());
                 enemies_.pop_front();
-                battle_roles_.back()->Attention = 30;
-                battle_roles_.back()->CoolDown = 30;
-                battle_roles_.back()->Invincible = 30;
+                battle_roles_.back()->AttentionRef() = 30;
+                battle_roles_.back()->CoolDownRef() = 30;
+                battle_roles_.back()->InvincibleRef() = 30;
             }
         }
         ////亮血条
@@ -840,7 +840,7 @@ void BattleSceneSekiro::backRun1()
         {
             if (result_ == -1)
             {
-                //pos_ = dying_->Pos;
+                //pos_ = dying_->PosRef();
                 close_up_ = 60;
                 frozen_ = 60;
                 slow_ = 30;
@@ -860,23 +860,23 @@ void BattleSceneSekiro::backRun1()
 
 void BattleSceneSekiro::Action(Role* r)
 {
-    if (r->HaveAction)
+    if (r->HaveActionRef())
     {
-        if (r && !r->Dead && r->CoolDown == 0)
+        if (r && !r->DeadRef() && r->CoolDownRef() == 0)
         {
-            auto r1 = findNearestEnemy(r->Team, r->Pos);
+            auto r1 = findNearestEnemy(r->Team, r->PosRef());
             if (r1)
             {
-                r->RealTowards = r1->Pos - r->Pos;
+                r->RealTowardsRef() = r1->PosRef() - r->PosRef();
             }
         }
         //音效和动画
-        if (r->OperationType >= 0
-            //&& r->ActFrame == r->FightFrame[r->ActType] - 3
-            && r->ActFrame == calCast(r->ActType, r->OperationType, r))
+        if (r->OperationTypeRef() >= 0
+            //&& r->ActFrameRef() == r->FightFrameRef()[r->ActTypeRef()] - 3
+            && r->ActFrameRef() == calCast(r->ActTypeRef(), r->OperationTypeRef(), r))
         {
-            //r->HaveAction = 0;
-            r->PreActTimer = current_frame_;
+            //r->HaveActionRef() = 0;
+            r->PreActTimerRef() = current_frame_;
             for (auto m : r->getLearnedMagics())
             {
                 if (special_magic_effect_attack_.count(m->Name))
@@ -885,9 +885,9 @@ void BattleSceneSekiro::Action(Role* r)
                 }
             }
             Magic* magic = nullptr;
-            if (r->UsingMagic)
+            if (r->UsingMagicRef())
             {
-                magic = r->UsingMagic;
+                magic = r->UsingMagicRef();
             }
             else
             {
@@ -897,7 +897,7 @@ void BattleSceneSekiro::Action(Role* r)
                     if (r->MagicID[i] > 0)
                     {
                         auto m = Save::getInstance()->getMagic(r->MagicID[i]);
-                        if (m->MagicType == r->ActType)
+                        if (m->MagicType == r->ActTypeRef())
                         {
                             v.push_back(m);
                         }
@@ -921,7 +921,7 @@ void BattleSceneSekiro::Action(Role* r)
                 ae.UsingMagic = Save::getInstance()->getMagic(1);
             }
             //防御不播放音效
-            if (r->OperationType == 0)
+            if (r->OperationTypeRef() == 0)
             {
                 if (magic)
                 {
@@ -929,38 +929,38 @@ void BattleSceneSekiro::Action(Role* r)
                 }
                 else
                 {
-                    Audio::getInstance()->playESound(r->ActType);
+                    Audio::getInstance()->playESound(r->ActTypeRef());
                 }
             }
             r->PhysicalPower = GameUtil::clamp(r->PhysicalPower - 3, 0, Role::getMaxValue()->PhysicalPower);
             int level_index = r->getMagicLevelIndex(magic->ID);
             int needMP = magic->calNeedMP(level_index);
             ae.TotalFrame = 30;
-            //r->CoolDown += ae.TotalFrame;
+            //r->CoolDownRef() += ae.TotalFrame;
             ae.Attacker = r;
-            r->RealTowards.normTo(1);
-            ae.Pos = r->Pos + TILE_W * 2.0 * r->RealTowards;
+            r->RealTowardsRef().normTo(1);
+            ae.Pos = r->PosRef() + TILE_W * 2.0 * r->RealTowardsRef();
             ae.Frame = 0;
             if (r->Team == 0 && r == role_)
             {
-                ae.OperationType = r->OperationType;
-                //if (r->OperationType == 0 && ae.UsingMagic->AttackAreaType != 0)
+                ae.OperationType = r->OperationTypeRef();
+                //if (r->OperationTypeRef() == 0 && ae.UsingMagic->AttackAreaType != 0)
                 //{
                 //    ae.OperationType = -1;
                 //}
-                //if (r->OperationType == 2 && (ae.UsingMagic->AttackAreaType != 1 && ae.UsingMagic->AttackAreaType != 2))
+                //if (r->OperationTypeRef() == 2 && (ae.UsingMagic->AttackAreaType != 1 && ae.UsingMagic->AttackAreaType != 2))
                 //{
                 //    ae.OperationType = -1;
                 //}
-                //if (r->OperationType == 1 && ae.UsingMagic->AttackAreaType != 3)
+                //if (r->OperationTypeRef() == 1 && ae.UsingMagic->AttackAreaType != 3)
                 //{
                 //    ae.OperationType = -1;
                 //}
             }
             else
             {
-                ae.OperationType = r->OperationType;
-                if (r->OperationType == -1)
+                ae.OperationType = r->OperationTypeRef();
+                if (r->OperationTypeRef() == -1)
                 {
                     if (ae.UsingMagic->AttackAreaType == 0)
                     {
@@ -986,30 +986,30 @@ void BattleSceneSekiro::Action(Role* r)
             if (ae.OperationType == 0)
             {
                 ae.TotalFrame = 10;
-                //if (r->OperationCount == 3 && magic->AttackAreaType == 0)
+                //if (r->OperationCountRef() == 3 && magic->AttackAreaType == 0)
                 {
                     ae.TotalFrame = 10;
                     shake_ = 10;
                     //ae.Strengthen = 2;
-                    ae.Velocity = r->RealTowards;
+                    ae.Velocity = r->RealTowardsRef();
                     ae.Velocity.normTo(magic->SelectDistance[level_index] / 2.0);
                     //ae.Velocity.normTo(5);
                     ae.Track = 1;
                 }
-                auto r1 = findNearestEnemy(r->Team, r->Pos);
-                if (r1 && r1->Breathless)
+                auto r1 = findNearestEnemy(r->Team, r->PosRef());
+                if (r1 && r1->BreathlessRef())
                 {
                     //气绝突进
                     ae.TotalFrame = 30;
-                    //ae.Pos = r->Pos;
-                    r->Velocity = r1->Pos - r->Pos;
-                    r->RealTowards = r->Velocity;
-                    ae.Pos = r->Pos;
-                    ae.Velocity = r1->Pos - ae.Pos;
+                    //ae.Pos = r->PosRef();
+                    r->VelocityRef() = r1->PosRef() - r->PosRef();
+                    r->RealTowardsRef() = r->VelocityRef();
+                    ae.Pos = r->PosRef();
+                    ae.Velocity = r1->PosRef() - ae.Pos;
                     auto v = std::min(10.0, r->Speed / 15.0);
                     ae.Velocity.normTo(v);
-                    r->Velocity.normTo(v);
-                    //r->Velocity.z = 4;
+                    r->VelocityRef().normTo(v);
+                    //r->VelocityRef().z = 4;
                 }
                 attack_effects_.push_back(std::move(ae));
                 needMP *= 0.1;
@@ -1020,18 +1020,18 @@ void BattleSceneSekiro::Action(Role* r)
                 {
                     int i = 0;
                 }
-                auto acc = r->RealTowards;
+                auto acc = r->RealTowardsRef();
                 acc.normTo(std::min(10.0, r->Speed / 15.0));
-                r->Velocity = acc;
-                r->Velocity.z = 1;
-                //r->Acceleration += acc;
+                r->VelocityRef() = acc;
+                r->VelocityRef().z = 1;
+                //r->AccelerationRef() += acc;
                 //r->VelocitytFrame = 10;
-                r->ActType = -1;
+                r->ActTypeRef() = -1;
                 auto p = ae.Pos;
                 int count = std::min(3, (r->Speed + r->getActProperty(ae.UsingMagic->MagicType)) / 60);
                 for (int i = 0; i < count; i++)
                 {
-                    ae.Pos = p + r->Velocity * (i - 1) * 2;
+                    ae.Pos = p + r->VelocityRef() * (i - 1) * 2;
                     ae.Frame += 3;
                     //attack_effects_.push_back(ae);
                 }
@@ -1039,12 +1039,12 @@ void BattleSceneSekiro::Action(Role* r)
             }
             //LOG("{} use {} as {}\n", ae.Attacker->Name, ae.UsingMagic->Name, ae.OperationType);
             r->MP -= needMP;
-            r->UsingMagic = nullptr;
+            r->UsingMagicRef() = nullptr;
         }
 
-        if (r->UsingItem)
+        if (r->UsingItemRef())
         {
-            Item* item = r->UsingItem;
+            Item* item = r->UsingItemRef();
             if (item->ItemType == 3)
             {
                 // 药品直接服用
@@ -1063,18 +1063,18 @@ void BattleSceneSekiro::Action(Role* r)
             {
                 // 暗器
                 AttackEffect ae1;
-                auto r0 = findFarthestEnemy(r->Team, r->Pos);
+                auto r0 = findFarthestEnemy(r->Team, r->PosRef());
                 if (r0)
                 {
-                    ae1.Velocity = r0->Pos - r->Pos;
+                    ae1.Velocity = r0->PosRef() - r->PosRef();
                 }
                 else
                 {
-                    ae1.Velocity = r->RealTowards;
+                    ae1.Velocity = r->RealTowardsRef();
                 }
                 ae1.Velocity.normTo(10);
                 ae1.Attacker = r;
-                ae1.Pos = r->Pos;
+                ae1.Pos = r->PosRef();
                 ae1.UsingHiddenWeapon = item;
                 ae1.Through = 0;
                 ae1.setEft(item->HiddenWeaponEffectID);
@@ -1085,13 +1085,13 @@ void BattleSceneSekiro::Action(Role* r)
             }
             // 减少数量
             Event::getInstance()->addItemWithoutHint(item->ID, -1);
-            r->UsingItem = nullptr;
+            r->UsingItemRef() = nullptr;
         }
 
-        if (r->OperationType == 1)
+        if (r->OperationTypeRef() == 1)
         {
-            r->ActFrame++;
-            if (r->ActFrame == 7)
+            r->ActFrameRef()++;
+            if (r->ActFrameRef() == 7)
             {
                 shake_ = 1;
                 paper_shake_ = 1;
@@ -1099,12 +1099,12 @@ void BattleSceneSekiro::Action(Role* r)
         }
         else
         {
-            r->ActFrame++;
+            r->ActFrameRef()++;
         }
-        if (r->OperationType == 5)
+        if (r->OperationTypeRef() == 5)
         {
             //防御动作目前使用最大帧
-            r->ActFrame = 30;
+            r->ActFrameRef() = 30;
         }
     }
 }
@@ -1112,17 +1112,17 @@ void BattleSceneSekiro::Action(Role* r)
 void BattleSceneSekiro::AI(Role* r)
 {
     if ((r != role_ || r->Auto)
-        && r->Dead == 0)
+        && r->DeadRef() == 0)
     {
-        if (r->CoolDown == 0 && r->Breathless == 0)
+        if (r->CoolDownRef() == 0 && r->BreathlessRef() == 0)
         {
-            if (r->UsingMagic == nullptr)
+            if (r->UsingMagicRef() == nullptr)
             {
                 //ai可以使用所有武学
                 auto v = r->getLearnedMagics();
                 if (v.size() == 1)
                 {
-                    r->UsingMagic = v[0];
+                    r->UsingMagicRef() = v[0];
                 }
                 else if (v.size() >= 0)
                 {
@@ -1140,84 +1140,84 @@ void BattleSceneSekiro::AI(Role* r)
                     {
                         if (select < hurt[i])
                         {
-                            r->UsingMagic = v[i];
+                            r->UsingMagicRef() = v[i];
                             break;
                         }
                     }
                 }
             }
-            if (r->UsingMagic)
+            if (r->UsingMagicRef())
             {
-                r->EquipMagic[0] = r->UsingMagic->ID;
+                r->EquipMagic[0] = r->UsingMagicRef()->ID;
                 if (r == role_)
                 {
-                    r->HaveAction = 0;    //因防御是持续的，所以需要重置
+                    r->HaveActionRef() = 0;    //因防御是持续的，所以需要重置
                     for (auto& ae : attack_effects_)
                     {
-                        if (ae.Attacker && ae.Attacker->Team != r->Team && EuclidDis(r->Pos, ae.Pos) <= TILE_W * 2.1)
+                        if (ae.Attacker && ae.Attacker->Team != r->Team && EuclidDis(r->PosRef(), ae.Pos) <= TILE_W * 2.1)
                         {
                             //LOG("block\n");
-                            r->OperationType = 5;
-                            r->HaveAction = 1;
-                            r->ActFrame = 30;
-                            r->ActType = r->UsingMagic->MagicType;
-                            r->CoolDown = 0;
+                            r->OperationTypeRef() = 5;
+                            r->HaveActionRef() = 1;
+                            r->ActFrameRef() = 30;
+                            r->ActTypeRef() = r->UsingMagicRef()->MagicType;
+                            r->CoolDownRef() = 0;
                             break;
                         }
                     }
                 }
             }
-            auto r0 = findNearestEnemy(r->Team, r->Pos);
-            if (r0 && !r->HaveAction)
+            auto r0 = findNearestEnemy(r->Team, r->PosRef());
+            if (r0 && !r->HaveActionRef())
             {
-                r->RealTowards = r0->Pos - r->Pos;
-                //r->FaceTowards = realTowardsToFaceTowards(r->RealTowards);
-                r->RealTowards.normTo(1);
+                r->RealTowardsRef() = r0->PosRef() - r->PosRef();
+                //r->FaceTowardsRef() = realTowardsToFaceTowards(r->RealTowardsRef());
+                r->RealTowardsRef().normTo(1);
                 int dis = TILE_W * 3;
-                //if (r->UsingMagic)
+                //if (r->UsingMagicRef())
                 //{
-                //    if (r->UsingMagic->AttackAreaType == 3) { dis = 180; }
-                //    if (r->UsingMagic->AttackAreaType == 1 || r->UsingMagic->AttackAreaType == 2) { dis = 300; }
+                //    if (r->UsingMagicRef()->AttackAreaType == 3) { dis = 180; }
+                //    if (r->UsingMagicRef()->AttackAreaType == 1 || r->UsingMagicRef()->AttackAreaType == 2) { dis = 300; }
                 //}
                 double speed = r->Speed / 30.0;
-                if (EuclidDis(r->Pos, r0->Pos) > dis)
+                if (EuclidDis(r->PosRef(), r0->PosRef()) > dis)
                 {
-                    auto p = r->Pos + speed * r->RealTowards;    //试图接近
-                    if (canWalk90(p, r) && r->FindingWay == 0)
+                    auto p = r->PosRef() + speed * r->RealTowardsRef();    //试图接近
+                    if (canWalk90(p, r) && r->FindingWayRef() == 0)
                     {
                         //能否闪身的条件，似乎比较复杂
                         if (rand_.rand() < 0.25 && r->Speed >= 60
-                            && (r != role_ && r->UsingMagic
-                                || r == role_ && r->getEquipMagicOfRoleIndex(r->UsingMagic) == 3))
+                            && (r != role_ && r->UsingMagicRef()
+                                || r == role_ && r->getEquipMagicOfRoleIndex(r->UsingMagicRef()) == 3))
                         {
-                            r->OperationType = 3;
+                            r->OperationTypeRef() = 3;
                         }
                         else
                         {
-                            r->OperationType = -1;
+                            r->OperationTypeRef() = -1;
                         }
-                        if (r->OperationType == 3)
+                        if (r->OperationTypeRef() == 3)
                         {
-                            r->CoolDown = calCoolDown(r->UsingMagic->MagicType, r->OperationType, r);
-                            r->ActFrame = 0;
-                            r->HaveAction = 1;
+                            r->CoolDownRef() = calCoolDown(r->UsingMagicRef()->MagicType, r->OperationTypeRef(), r);
+                            r->ActFrameRef() = 0;
+                            r->HaveActionRef() = 1;
                         }
                         else
                         {
-                            r->Pos = p;    //成功接近（此处为匀速，不改变速度）
-                            r->WalkingStep++;
+                            r->PosRef() = p;    //成功接近（此处为匀速，不改变速度）
+                            r->WalkingStepRef()++;
                         }
                     }
-                    else if (r->Velocity.norm() < 0.1)
+                    else if (r->VelocityRef().norm() < 0.1)
                     {
                         //用复杂路径法查找一个目标并接近
                         MapSquareInt dis_layer;
                         dis_layer.resize(COORD_COUNT);
-                        auto p_enemy45 = pos90To45(r0->Pos.x, r0->Pos.y);
+                        auto p_enemy45 = pos90To45(r0->PosRef().x, r0->PosRef().y);
                         calDistanceLayer(p_enemy45.x, p_enemy45.y, dis_layer, 64);
-                        auto p_self45 = pos90To45(r->Pos.x, r->Pos.y);
+                        auto p_self45 = pos90To45(r->PosRef().x, r->PosRef().y);
                         int max_dis45 = 4096;
-                        Pointf p_target = r->Pos;
+                        Pointf p_target = r->PosRef();
                         for (int x = p_self45.x - 1; x <= p_self45.x + 1; x++)
                         {
                             for (int y = p_self45.y - 1; y <= p_self45.y + 1; y++)
@@ -1235,87 +1235,87 @@ void BattleSceneSekiro::AI(Role* r)
                                 }
                             }
                         }
-                        r->FindingWay = 1;
-                        r->RealTowards = p_target - r->Pos;
+                        r->FindingWayRef() = 1;
+                        r->RealTowardsRef() = p_target - r->PosRef();
                         if (rand_.rand() < 0.25 && r->Speed >= 60
-                            && (r != role_ && r->UsingMagic
-                                || r == role_ && r->getEquipMagicOfRoleIndex(r->UsingMagic) == 3))
+                            && (r != role_ && r->UsingMagicRef()
+                                || r == role_ && r->getEquipMagicOfRoleIndex(r->UsingMagicRef()) == 3))
                         {
-                            r->OperationType = 3;
+                            r->OperationTypeRef() = 3;
                         }
                         else
                         {
-                            r->OperationType = -1;
+                            r->OperationTypeRef() = -1;
                         }
-                        if (r->OperationType == 3)
+                        if (r->OperationTypeRef() == 3)
                         {
-                            r->CoolDown = calCoolDown(r->UsingMagic->MagicType, r->OperationType, r);
-                            r->ActFrame = 0;
-                            r->HaveAction = 1;
+                            r->CoolDownRef() = calCoolDown(r->UsingMagicRef()->MagicType, r->OperationTypeRef(), r);
+                            r->ActFrameRef() = 0;
+                            r->HaveActionRef() = 1;
                         }
                         else
                         {
-                            r->RealTowards = p_target - r->Pos;
-                            //r->FaceTowards = realTowardsToFaceTowards(r->RealTowards);
-                            auto distance = r->RealTowards.norm();
-                            //r->FaceTowards = readTowardsToFaceTowards(r->RealTowards);
-                            r->RealTowards.normTo(1);
-                            //r->Pos = p2;
-                            r->Velocity = r->RealTowards * speed;
+                            r->RealTowardsRef() = p_target - r->PosRef();
+                            //r->FaceTowardsRef() = realTowardsToFaceTowards(r->RealTowardsRef());
+                            auto distance = r->RealTowardsRef().norm();
+                            //r->FaceTowardsRef() = readTowardsToFaceTowards(r->RealTowardsRef());
+                            r->RealTowardsRef().normTo(1);
+                            //r->PosRef() = p2;
+                            r->VelocityRef() = r->RealTowardsRef() * speed;
                             //todo:r->VelocitytFrame = 3;
                         }
                     }
                 }
                 else
                 {
-                    r->FindingWay = 0;
-                    if (r->PhysicalPower >= 30 && r->UsingMagic)
+                    r->FindingWayRef() = 0;
+                    if (r->PhysicalPower >= 30 && r->UsingMagicRef())
                     {
                         //点攻击疯狗咬即可
-                        if (rand_.rand() < 0.5 && EuclidDis(r->Pos, r0->Pos) < TILE_W * 2.5)
+                        if (rand_.rand() < 0.5 && EuclidDis(r->PosRef(), r0->PosRef()) < TILE_W * 2.5)
                         {
                             //attack
-                            auto m = r->UsingMagic;
+                            auto m = r->UsingMagicRef();
                             if (m)
                             {
-                                r->OperationType = 0;    // 只有点攻击
-                                r->CoolDown = calCoolDown(m->MagicType, r->OperationType, r);
-                                r->ActFrame = 0;
-                                r->ActType = m->MagicType;
-                                r->HaveAction = 1;
+                                r->OperationTypeRef() = 0;    // 只有点攻击
+                                r->CoolDownRef() = calCoolDown(m->MagicType, r->OperationTypeRef(), r);
+                                r->ActFrameRef() = 0;
+                                r->ActTypeRef() = m->MagicType;
+                                r->HaveActionRef() = 1;
                             }
                         }
                         else
                         {
                             if (rand_.rand() < 0.5)
                             {
-                                r->OperationType = 3;
+                                r->OperationTypeRef() = 3;
                             }
-                            if (r->OperationType == 3)
+                            if (r->OperationTypeRef() == 3)
                             {
-                                if (EuclidDis(r->Pos, r0->Pos) < TILE_W * 3)
+                                if (EuclidDis(r->PosRef(), r0->PosRef()) < TILE_W * 3)
                                 {
                                     //近身时随机移动一下，增加一些变数
-                                    r->RealTowards.rotate(M_PI * 0.75 * (2 * rand_.rand() - 1));
+                                    r->RealTowardsRef().rotate(M_PI * 0.75 * (2 * rand_.rand() - 1));
                                 }
                                 else
                                 {
-                                    r->RealTowards = r0->Pos - r->Pos;
+                                    r->RealTowardsRef() = r0->PosRef() - r->PosRef();
                                 }
-                                r->OperationType = 3;
-                                r->CoolDown = calCoolDown(r->UsingMagic->MagicType, r->OperationType, r);
-                                r->ActFrame = 0;
-                                r->HaveAction = 1;
-                                //r->RealTowards *= 3;
+                                r->OperationTypeRef() = 3;
+                                r->CoolDownRef() = calCoolDown(r->UsingMagicRef()->MagicType, r->OperationTypeRef(), r);
+                                r->ActFrameRef() = 0;
+                                r->HaveActionRef() = 1;
+                                //r->RealTowardsRef() *= 3;
                             }
                         }
-                        if (!r->HaveAction)
+                        if (!r->HaveActionRef())
                         {
                             //走两步
-                            r->RealTowards.rotate(M_PI * 0.5 * (2 * rand_.rand() - 1));
-                            //r->FaceTowards = realTowardsToFaceTowards(r->RealTowards);
-                            r->Velocity = r->RealTowards;
-                            r->Velocity.normTo(speed);
+                            r->RealTowardsRef().rotate(M_PI * 0.5 * (2 * rand_.rand() - 1));
+                            //r->FaceTowardsRef() = realTowardsToFaceTowards(r->RealTowardsRef());
+                            r->VelocityRef() = r->RealTowardsRef();
+                            r->VelocityRef().normTo(speed);
                             //todo:r->VelocitytFrame = 20;
                         }
                     }
@@ -1358,31 +1358,31 @@ void BattleSceneSekiro::setRoleInitState(Role* r)
 
     auto p = pos45To90(r->X(), r->Y());
 
-    r->Pos.x = p.x;
-    r->Pos.y = p.y;
-    if (r->FaceTowards == Towards_RightDown)
+    r->PosRef().x = p.x;
+    r->PosRef().y = p.y;
+    if (r->FaceTowardsRef() == Towards_RightDown)
     {
-        r->RealTowards = { 1, 1 };
+        r->RealTowardsRef() = { 1, 1 };
     }
-    if (r->FaceTowards == Towards_RightUp)
+    if (r->FaceTowardsRef() == Towards_RightUp)
     {
-        r->RealTowards = { 1, -1 };
+        r->RealTowardsRef() = { 1, -1 };
     }
-    if (r->FaceTowards == Towards_LeftDown)
+    if (r->FaceTowardsRef() == Towards_LeftDown)
     {
-        r->RealTowards = { -1, 1 };
+        r->RealTowardsRef() = { -1, 1 };
     }
-    if (r->FaceTowards == Towards_LeftUp)
+    if (r->FaceTowardsRef() == Towards_LeftUp)
     {
-        r->RealTowards = { -1, -1 };
+        r->RealTowardsRef() = { -1, -1 };
     }
-    r->Acceleration = { 0, 0, gravity_ };
+    r->AccelerationRef() = { 0, 0, gravity_ };
     r->Posture = 25;
 }
 
 void BattleSceneSekiro::renderExtraRoleInfo(Role* r, int x, int y)
 {
-    if (r == nullptr || r->Dead)
+    if (r == nullptr || r->DeadRef())
     {
         return;
     }
@@ -1427,9 +1427,9 @@ Role* BattleSceneSekiro::findNearestEnemy(int team, Pointf p)
     Role* r0 = nullptr;
     for (auto r1 : battle_roles_)
     {
-        if (r1->Dead == 0 && team != r1->Team)
+        if (r1->DeadRef() == 0 && team != r1->Team)
         {
-            auto dis1 = EuclidDis(p, r1->Pos);
+            auto dis1 = EuclidDis(p, r1->PosRef());
             if (dis1 < dis)
             {
                 dis = dis1;
@@ -1446,9 +1446,9 @@ Role* BattleSceneSekiro::findFarthestEnemy(int team, Pointf p)
     Role* r0 = nullptr;
     for (auto r1 : battle_roles_)
     {
-        if (r1->Dead == 0 && team != r1->Team)
+        if (r1->DeadRef() == 0 && team != r1->Team)
         {
-            auto dis1 = EuclidDis(p, r1->Pos);
+            auto dis1 = EuclidDis(p, r1->PosRef());
             if (dis1 > dis)
             {
                 dis = dis1;
@@ -1521,8 +1521,8 @@ void BattleSceneSekiro::defaultMagicEffect(AttackEffect& ae, Role* r)
     hurt *= ae.Strengthen;                         //强化
     hurt *= 1 - 0.5 * ae.Frame / ae.TotalFrame;    //距离衰减
     //角度
-    auto atk_dir = ae.Pos - r->Pos;
-    auto angle = acos((atk_dir.x * r->RealTowards.x + atk_dir.y * r->RealTowards.y) / atk_dir.norm() / r->RealTowards.norm());
+    auto atk_dir = ae.Pos - r->PosRef();
+    auto angle = acos((atk_dir.x * r->RealTowardsRef().x + atk_dir.y * r->RealTowardsRef().y) / atk_dir.norm() / r->RealTowardsRef().norm());
     if (angle >= M_PI * 0.25 && angle < M_PI * 0.75)
     {
         hurt *= 1.5;
@@ -1536,15 +1536,15 @@ void BattleSceneSekiro::defaultMagicEffect(AttackEffect& ae, Role* r)
     {
     }
     //击退覆盖水平速度，避免原有的突进速度抵消击退。
-    auto knockback = r->Pos - ae.Attacker->Pos;
+    auto knockback = r->PosRef() - ae.Attacker->PosRef();
     if (knockback.x == 0 && knockback.y == 0)
     {
         knockback = ae.Velocity;
     }
     knockback.normXYTo(2);
-    r->Velocity.x = knockback.x;
-    r->Velocity.y = knockback.y;
-    r->HurtFrame = 1;    //相当于无敌时间
+    r->VelocityRef().x = knockback.x;
+    r->VelocityRef().y = knockback.y;
+    r->HurtFrameRef() = 1;    //相当于无敌时间
 
     //用内力抵消硬直
     if (r->MP >= hurt / 10)
@@ -1553,8 +1553,8 @@ void BattleSceneSekiro::defaultMagicEffect(AttackEffect& ae, Role* r)
     }
     else
     {
-        //r->Frozen += 10;    //硬直
-        //r->ActType = -1;
+        //r->FrozenRef() += 10;    //硬直
+        //r->ActTypeRef() = -1;
         //r->ActType2 = -1;
     }
 
@@ -1566,11 +1566,11 @@ void BattleSceneSekiro::defaultMagicEffect(AttackEffect& ae, Role* r)
         {
             if (act_type == 1)
             {
-                //r->Frozen += 10;    //拳法打硬直
+                //r->FrozenRef() += 10;    //拳法打硬直
             }
             if (act_type == 2)
             {
-                ae.Attacker->CoolDown *= 0.5;    //剑法冷却缩短
+                ae.Attacker->CoolDownRef() *= 0.5;    //剑法冷却缩短
             }
             if (act_type == 3)
             {
@@ -1581,7 +1581,7 @@ void BattleSceneSekiro::defaultMagicEffect(AttackEffect& ae, Role* r)
                 //特殊会随机附加行动方向
                 Pointf p{ float(rand_.rand()), float(rand_.rand()), 0 };
                 p.normTo(1);
-                r->Velocity += p;
+                r->VelocityRef() += p;
             }
         }
     }
@@ -1601,17 +1601,17 @@ void BattleSceneSekiro::defaultMagicEffect(AttackEffect& ae, Role* r)
 
     double hurtPosture = hurt * 0.2;
 
-    if (r->OperationType == 5)
+    if (r->OperationTypeRef() == 5)
     {
         //有防御
-        //LOG("{}, ", r->OperationCount);
+        //LOG("{}, ", r->OperationCountRef());
         int block_frame = 2;
         if (easy_block_)
         {
             //block_frame = 500;
         }
         auto r1 = ae.Attacker;
-        //auto frame = calCast(r1->ActType, r1->OperationType, r1);
+        //auto frame = calCast(r1->ActTypeRef(), r1->OperationTypeRef(), r1);
         int sound_id = -1;
         auto m = Save::getInstance()->getMagic(r1->EquipMagic[0]);
         if (m)
@@ -1619,7 +1619,7 @@ void BattleSceneSekiro::defaultMagicEffect(AttackEffect& ae, Role* r)
             sound_id = m->SoundID;
         }
         Audio::getInstance()->playASound(sound_id);
-        if (r->OperationCount <= block_frame)
+        if (r->OperationCountRef() <= block_frame)
         {
             //LOG("block1\n");
             //完美格挡
@@ -1630,38 +1630,38 @@ void BattleSceneSekiro::defaultMagicEffect(AttackEffect& ae, Role* r)
             hurt = 0;
             sword_light_ = 30;
             sword_light_color_ = { 255, 255, 255, 255 };
-            ae.Attacker->Velocity = r->RealTowards - ae.Attacker->RealTowards;
-            ae.Attacker->Velocity.normTo(2);
-            //ae.Attacker->Shake = 30;
-            ae.Attacker->CoolDown = 30;
+            ae.Attacker->VelocityRef() = r->RealTowardsRef() - ae.Attacker->RealTowardsRef();
+            ae.Attacker->VelocityRef().normTo(2);
+            //ae.Attacker->ShakeRef() = 30;
+            ae.Attacker->CoolDownRef() = 30;
             shake_ = 30;
-            r->Velocity.normTo(0);
+            r->VelocityRef().normTo(0);
             Audio::getInstance()->playASound(10);    //完美格挡的音效
         }
         else
         {
             ae.Attacker->Posture += hurt * 0.01;
             r->Posture += hurt * 0.1;
-            r->HurtThisFrame += hurt * 0.33;
+            r->HurtThisFrameRef() += hurt * 0.33;
             sword_light_ = 10;
             sword_light_color_ = { 255, 255, 255, 255 };
-            r->Velocity.normTo(0);
-            ae.Attacker->ExpGot += hurt / 2;
+            r->VelocityRef().normTo(0);
+            ae.Attacker->ExpGotRef() += hurt / 2;
         }
     }
     else
     {
         //无防御
-        ae.Attacker->ExpGot += hurt / 2;
+        ae.Attacker->ExpGotRef() += hurt / 2;
         //扣HP或MP
         if (ae.UsingHiddenWeapon || ae.UsingMagic->HurtType == 0)
         {
-            if (r->Breathless)
+            if (r->BreathlessRef())
             {
-                r->HurtThisFrame += hurt * 10;
-                if (r->HurtThisFrame < r->HP + 100)
+                r->HurtThisFrameRef() += hurt * 10;
+                if (r->HurtThisFrameRef() < r->HP + 100)
                 {
-                    r->HurtThisFrame = r->HP + 100;
+                    r->HurtThisFrameRef() = r->HP + 100;
                 }
                 sword_light_ = 40;
                 sword_light_color_ = { 255, 0, 0, 255 };
@@ -1672,7 +1672,7 @@ void BattleSceneSekiro::defaultMagicEffect(AttackEffect& ae, Role* r)
             }
             else
             {
-                r->HurtThisFrame += hurt;
+                r->HurtThisFrameRef() += hurt;
                 r->Posture += hurt * 0.2;
             }
         }
@@ -1694,18 +1694,18 @@ int BattleSceneSekiro::calRolePic(Role* r, int style, int frame)
     {
         for (int i = 0; i < 5; i++)
         {
-            if (r->FightFrame[i] > 0)
+            if (r->FightFrameRef()[i] > 0)
             {
-                return r->FightFrame[i] * r->FaceTowards;
+                return r->FightFrameRef()[i] * r->FaceTowardsRef();
             }
         }
     }
-    if (r->FightFrame[style] <= 0)
+    if (r->FightFrameRef()[style] <= 0)
     {
         //改为选一个存在的动作，否则看不出是在攻击
         for (int i = 0; i < 5; i++)
         {
-            if (r->FightFrame[i] > 0)
+            if (r->FightFrameRef()[i] > 0)
             {
                 style = i;
             }
@@ -1717,16 +1717,16 @@ int BattleSceneSekiro::calRolePic(Role* r, int style, int frame)
         if (i == style)
         {
             //停留在最后一帧
-            if (frame < r->FightFrame[style] - 2)
+            if (frame < r->FightFrameRef()[style] - 2)
             {
-                return total + r->FightFrame[style] * r->FaceTowards + frame;
+                return total + r->FightFrameRef()[style] * r->FaceTowardsRef() + frame;
             }
             else
             {
-                return total + r->FightFrame[style] * r->FaceTowards + r->FightFrame[style] - 2;
+                return total + r->FightFrameRef()[style] * r->FaceTowardsRef() + r->FightFrameRef()[style] - 2;
             }
         }
-        total += r->FightFrame[i] * 4;
+        total += r->FightFrameRef()[i] * 4;
     }
-    return r->FaceTowards;
+    return r->FaceTowardsRef();
 }

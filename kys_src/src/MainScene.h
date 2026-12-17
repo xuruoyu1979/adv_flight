@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "Cloud.h"
 #include "Object.h"
+#include "MainMapData.h"
 #include "Scene.h"
 #include "Types.h"
 
@@ -13,11 +14,13 @@ public:
 public:
     static std::shared_ptr<MainScene> getInstance();
 
-    MapSquare<Object> earth_layer_, surface_layer_, building_layer_;
-    MapSquareInt build_x_layer_, build_y_layer_, entrance_layer_;
+    // adv_kys: main map layers come from SD through a small block cache
+    MainMapData mapdata_;
+    MapSquareInt entrance_layer_;
     bool data_readed_ = false;
 
-    void divide2(MapSquareInt& m1, MapSquare<Object>& m);
+    TextureWarpper* mmapTex(int layer, int x, int y);
+    int mapPic(int layer, int x, int y) { return mapdata_.pic(layer, x, y); }
 
     int MAN_PIC_0 = 2501;         //初始主角图
     int MAN_PIC_COUNT = 7;        //单向主角图张数

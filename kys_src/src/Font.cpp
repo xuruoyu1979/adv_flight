@@ -87,25 +87,12 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
             c += (uint8_t)textp->data()[p] * 256;
             p++;
         }
-        if (buffer_[c].count(size) == 0)
+        auto tex = getGlyphTexture(c, size);
+        if (!tex)
         {
-            auto s = std::string((char*)(&c));
-            auto fontname = (c < 128) ? fontnamee_ : fontnamec_;
-            auto key = fontname + std::to_string(size);
-            auto ttf_font = font_buffer_[key];
-            if (!ttf_font)
-            {
-                ttf_font = TTF_OpenFont(fontname.c_str(), size);
-                if (!ttf_font)
-                {
-                    LOG("Failed to load font {}, size {}\n", fontname, size);
-                    continue;
-                }
-                font_buffer_[key] = ttf_font;
-            }
-            buffer_[c][size] = Engine::getInstance()->createTextTexture(ttf_font, s, { 255, 255, 255, 255 });
+            continue;
         }
-        auto tex = buffer_[c][size];
+
         int x1 = x;
         int y1 = y;
         if (c < 128)
@@ -149,31 +136,67 @@ void Font::executeDrawCalls()
 void Font::drawWithBox(const std::string& text, int size, int x, int y, Color color, uint8_t alpha, uint8_t alpha_box)
 {
     auto r = getBoxRect(getTextDrawSize(text), size, x, y);
-    UIRenderer::getInstance()->drawTexture(TextureManager::getInstance()->getTexture("title", 126),
-        r.x, r.y, { { 255, 255, 255, 255 }, alpha_box }, r.w, r.h);
+    // adv_kys: title/126 is a full-screen 240x135 RGBA panel (97 KB) - too big
+    // to keep in RAM; draw a translucent box instead.
+    UIRenderer::getInstance()->fillColor({ 0, 0, 0, alpha_box }, r.x, r.y, r.w, r.h);
     draw(text, size, x, y, color, alpha);
 }
 
 void Font::clearBuffer()
 {
-    for (auto& f : buffer_)
+    for (auto& e : glyph_cache_)
     {
-        for (auto& s : f.second)
+        if (e.tex)
         {
-            Engine::getInstance()->destroyTexture(s.second);
+            Engine::getInstance()->destroyTexture(e.tex);
+            e.tex = nullptr;
         }
+        e.cp = 0;
+        e.size = 0;
+        e.age = 0;
     }
-    buffer_.clear();
 }
 
 int Font::getBufferSize()
 {
     int sum = 0;
-    for (auto& f : buffer_)
-    {
-        sum += f.second.size();
-    }
+    for (auto& e : glyph_cache_) { if (e.tex) { sum++; } }
     return sum;
+}
+
+Texture* Font::getGlyphTexture(uint32_t c, int size)
+{
+    for (auto& e : glyph_cache_)
+    {
+        if (e.tex && e.cp == c && e.size == size) { e.age = ++glyph_clock_; return e.tex; }
+    }
+    // find a free or oldest slot
+    GlyphCacheEntry* slot = nullptr;
+    for (auto& e : glyph_cache_) { if (!e.tex) { slot = &e; break; } }
+    if (!slot)
+    {
+        slot = &glyph_cache_[0];
+        for (auto& e : glyph_cache_) { if (e.age < slot->age) { slot = &e; } }
+        Engine::getInstance()->destroyTexture(slot->tex);
+        slot->tex = nullptr;
+    }
+    auto s = std::string((char*)(&c));
+    auto fontname = (c < 128) ? fontnamee_ : fontnamec_;
+    auto key = fontname + std::to_string(size);
+    auto ttf_font = font_buffer_[key];
+    if (!ttf_font)
+    {
+        ttf_font = TTF_OpenFont(fontname.c_str(), size);
+        if (!ttf_font)
+        {
+            LOG("Failed to load font {}, size {}\n", fontname, size);
+            return nullptr;
+        }
+        font_buffer_[key] = ttf_font;
+    }
+    slot->cp = c; slot->size = size; slot->age = ++glyph_clock_;
+    slot->tex = Engine::getInstance()->createTextTexture(ttf_font, s, { 255, 255, 255, 255 });
+    return slot->tex;
 }
 
 int Font::getTextDrawSize(const std::string& text)

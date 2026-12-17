@@ -44,13 +44,13 @@ public:
 
     void setAIActionToRole(AIAction& aa, Role* role)
     {
-        role->AI_Action = aa.Action;
-        role->AI_MoveX = aa.MoveX;
-        role->AI_MoveY = aa.MoveY;
-        role->AI_ActionX = aa.ActionX;
-        role->AI_ActionY = aa.ActionY;
-        role->AI_Magic = aa.magic;
-        role->AI_Item = aa.item;
+        role->AI_ActionRef() = aa.Action;
+        role->AI_MoveXRef() = aa.MoveX;
+        role->AI_MoveYRef() = aa.MoveY;
+        role->AI_ActionXRef() = aa.ActionX;
+        role->AI_ActionYRef() = aa.ActionY;
+        role->AI_MagicRef() = aa.magic;
+        role->AI_ItemRef() = aa.item;
     }
 
     void getFarthestToAll(Role* role, std::vector<Role*> roles, int& x, int& y);

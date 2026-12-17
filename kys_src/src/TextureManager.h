@@ -2,6 +2,7 @@
 #include "Engine.h"
 #include "ZipFile2.h"
 #include <map>
+#include <unordered_map>
 #include <vector>
 
 //图片纹理类，用字串和编号来索引
@@ -47,13 +48,18 @@ struct TextureGroup
     friend class TextureManager;
 
 public:
-    std::vector<TextureWarpper*> group_;
-    std::vector<int16_t> dx_, dy_; // adv_kys: offsets parsed up-front; wrappers are allocated lazily
+    // adv_kys: no per-group index arrays (the 4129-entry smap group cost 33 KB
+    // of pointers/offsets). Wrappers are created on demand in a hash map and
+    // the dx/dy offsets are read from index.ka/index.txt on first use.
+    std::unordered_map<int, TextureWarpper*> wrappers_;
+    int count_ = 0;
+    int index_kind_ = 0;                 // 0 none, 1 index.ka, 2 index.txt (read on demand from SD)
     int inited_ = 0;
     GroupInfo info_;
     TextureWarpper* getWrapper(int idx);
     std::string getFileContent(const std::string& filename);
-    int getTextureCount() const { return group_.size(); }
+    int getTextureCount() const { return count_; }
+    void readOffset(int idx, int& dx, int& dy) const;
 
 protected:
     void init(const std::string& path, int load_from_path, int load_all);

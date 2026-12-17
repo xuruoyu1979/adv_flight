@@ -54,7 +54,7 @@ void BattleActionMenu::setRole(Role* r)
         childs_text_["暗器"]->setVisible(false);
     }
 
-    if (role_->Competing)
+    if (role_->CompetingRef())
     {
         childs_text_["藥品"]->setVisible(false);
         childs_text_["暗器"]->setVisible(false);
@@ -71,7 +71,7 @@ void BattleActionMenu::setRole(Role* r)
     }
     if (!role_->Moved)
     {
-        role_->AI_Action = -1;
+        role_->AI_ActionRef() = -1;
     }    //设置为未计算过ai的行动
 }
 
@@ -119,7 +119,7 @@ int BattleActionMenu::autoSelect(Role* role)
     rand.set_seed();
     rand.set_parameter(0, 1);
 
-    if (role->AI_Action == -1)
+    if (role->AI_ActionRef() == -1)
     {
         auto _role_temp = *role;
         auto role_temp = &_role_temp;    //临时人物指针，用于一些含有距离衰减的计算
@@ -127,13 +127,13 @@ int BattleActionMenu::autoSelect(Role* role)
         bool has_approach_action = false;
 
         //开始计算本轮的策略
-        role->AI_Action = getResultFromString("結束");
-        role->AI_MoveX = role->X();
-        role->AI_MoveY = role->Y();
-        role->AI_ActionX = role->X();
-        role->AI_ActionY = role->Y();
-        role->AI_Magic = nullptr;
-        role->AI_Item = nullptr;
+        role->AI_ActionRef() = getResultFromString("結束");
+        role->AI_MoveXRef() = role->X();
+        role->AI_MoveYRef() = role->Y();
+        role->AI_ActionXRef() = role->X();
+        role->AI_ActionYRef() = role->Y();
+        role->AI_MagicRef() = nullptr;
+        role->AI_ItemRef() = nullptr;
 
         //若有一方为空，没有战斗下去的意义
         if (!friends.empty() && !enemies.empty())
@@ -389,21 +389,21 @@ int BattleActionMenu::autoSelect(Role* role)
         {
             setAIActionToRole(approach_action, role);
         }
-        else if (has_approach_action && role->AI_Action == getResultFromString("結束")
-            && role->AI_MoveX == role->X() && role->AI_MoveY == role->Y())
+        else if (has_approach_action && role->AI_ActionRef() == getResultFromString("結束")
+            && role->AI_MoveXRef() == role->X() && role->AI_MoveYRef() == role->Y())
         {
             setAIActionToRole(approach_action, role);
         }
     }
 
-    if (!role->Moved && (role->AI_MoveX != role->X() || role->AI_MoveY != role->Y()))
+    if (!role->Moved && (role->AI_MoveXRef() != role->X() || role->AI_MoveYRef() != role->Y()))
     {
         //未移动则返回移动
         return getResultFromString("移動");
     }
     else
     {
-        return role->AI_Action;
+        return role->AI_ActionRef();
     }
 }
 
@@ -573,7 +573,7 @@ void BattleMagicMenu::onEntrance()
     }
     //if (role_->isAuto())
     //{
-    //    magic_ = role_->AI_Magic;
+    //    magic_ = role_->AI_MagicRef();
     //    setAllChildState(NodeNormal);
     //    setResult(0);
     //    setExit(true);
@@ -671,9 +671,9 @@ void BattleItemMenu::onEntrance()
     }
     if (role_->isAuto())
     {
-        if (role_->AI_Item)
+        if (role_->AI_ItemRef())
         {
-            current_item_ = role_->AI_Item;
+            current_item_ = role_->AI_ItemRef();
             setExit(true);
             setVisible(false);
         }

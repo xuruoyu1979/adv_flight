@@ -1,4 +1,5 @@
 #include "UIRenderer.h"
+#include "kys_heap.h"
 #include "Font.h"
 #include "GameUtil.h"
 #include <algorithm>
@@ -6,12 +7,12 @@
 
 void UIRenderer::drawText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha)
 {
-    commands_.emplace_back(TextCommand{ text, size, x, y, color, alpha });
+    commands_.emplace_back(TextCommand{ text, (int16_t)size, (int16_t)x, (int16_t)y, color, alpha });
 }
 
 void UIRenderer::fillColor(Color color, int x, int y, int w, int h, BlendMode blend)
 {
-    commands_.emplace_back(FillCommand{ color, x, y, w, h, blend });
+    commands_.emplace_back(FillCommand{ color, (int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h, blend });
 }
 
 void UIRenderer::drawTexture(TextureWarpper* texture, int x, int y,
@@ -21,7 +22,15 @@ void UIRenderer::drawTexture(TextureWarpper* texture, int x, int y,
     {
         return;
     }
-    commands_.emplace_back(TextureCommand{ texture, x, y, info, w, h });
+    TextureExtra* ex = nullptr;
+    if (!info.color_v.empty() || !info.brightness_v.empty())
+    {
+        ex = new TextureExtra();
+        ex->color_v = info.color_v;
+        ex->brightness_v = info.brightness_v;
+    }
+    commands_.emplace_back(TextureCommand{ texture, (int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h,
+        info.c, info.alpha, info.white, (float)info.zoom_x, (float)info.zoom_y, (float)info.angle, ex });
 }
 
 void UIRenderer::drawTexture(Texture* texture, const Rect& rect, Color color)
@@ -35,6 +44,9 @@ void UIRenderer::drawTexture(Texture* texture, const Rect& rect, Color color)
 
 void UIRenderer::execute()
 {
+    static int cnt = 0;
+    ++cnt;
+    if (cnt <= 3 || (cnt % 20) == 0) { extern double kys_ticks_ms(void); LOG("[kys] UIRenderer#{} commands={} free={} t={:.0f}\n", cnt, commands_.size(), kys_heap_free(), kys_ticks_ms()); }
     executing_ = true;
     auto engine = Engine::getInstance();
     int px, py, pw, ph;
@@ -71,9 +83,12 @@ void UIRenderer::execute()
             else if constexpr (std::is_same_v<T, TextureCommand>)
             {
                 draw.texture->load();
-                auto info = draw.info;
-                info.zoom_x *= sx;
-                info.zoom_y *= sy;
+                TextureManager::RenderInfo info;
+                info.c = draw.c; info.alpha = draw.alpha; info.white = draw.white;
+                info.zoom_x = draw.zoom_x * sx;
+                info.zoom_y = draw.zoom_y * sy;
+                info.angle = draw.angle;
+                if (draw.extra) { info.color_v = draw.extra->color_v; info.brightness_v = draw.extra->brightness_v; delete draw.extra; draw.extra = nullptr; }
                 int w = draw.w < 0 ? -1 : int(draw.w * sx);
                 int h = draw.h < 0 ? -1 : int(draw.h * sy);
                 int x = px + int((draw.x - draw.texture->dx) * sx) + draw.texture->dx;

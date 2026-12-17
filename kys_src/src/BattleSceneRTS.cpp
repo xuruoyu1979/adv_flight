@@ -98,7 +98,7 @@ void BattleSceneRTS::draw()
 
 void BattleSceneRTS::adjustClassicRoleDrawInfo(Role* role, ClassicDrawInfo& info)
 {
-    if (result_ >= 0 || role->Dead || role->Team == 0) { return; }
+    if (result_ >= 0 || role->DeadRef() || role->Team == 0) { return; }
     auto texture = TextureManager::getInstance()->getTexture(info.path, info.num);
     if (!texture) { return; }
     texture->load();
@@ -126,7 +126,7 @@ Role* BattleSceneRTS::enemyAt(int x, int y) const
     float nearest_distance = 30.0f;
     for (const auto& region : enemy_hit_regions_)
     {
-        if (region.role->Dead) { continue; }
+        if (region.role->DeadRef()) { continue; }
         const auto& rect = region.sprite;
         if (x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h)
         {
@@ -234,8 +234,8 @@ void BattleSceneRTS::drawBattleHUD()
     }
     for (auto role : battle_roles_)
     {
-        if (!role || role->Dead) { continue; }
-        auto point = minimapPosition(role->Pos, map_inner);
+        if (!role || role->DeadRef()) { continue; }
+        auto point = minimapPosition(role->PosRef(), map_inner);
         Rect dot = { std::clamp(point.x - 2, map_inner.x, map_inner.x + map_inner.w - 5),
             std::clamp(point.y - 2, map_inner.y, map_inner.y + map_inner.h - 5), 5, 5 };
         Color color = { 70, 240, 90, 255 };
@@ -252,7 +252,7 @@ void BattleSceneRTS::drawBattleHUD()
     int index = 0;
     for (auto role : selected_roles_)
     {
-        if (!role || role->Dead) { continue; }
+        if (!role || role->DeadRef()) { continue; }
         if (index >= columns * rows)
         {
             Font::getInstance()->draw("...", 16, right - 24, top + height - 22, { 200, 220, 200, 255 });
@@ -335,7 +335,7 @@ void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
                 {
                     for (auto r : selected_roles_)
                     {
-                        if (r->Dead) { continue; }
+                        if (r->DeadRef()) { continue; }
                         move_orders_.erase(r);
                         attack_targets_[r] = target;
                         retaliation_targets_.erase(r);
@@ -419,12 +419,12 @@ void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
         auto engine = Engine::getInstance();
         for (auto r : battle_roles_)
         {
-            if (!r || r->Dead || r->Team != 0)
+            if (!r || r->DeadRef() || r->Team != 0)
             {
                 continue;
             }
-            float sx = (int(r->Pos.x) - int(pos_.x - render_center_x_ - x_)) * float(engine->getUIWidth()) / (2 * render_center_x_);
-            float sy = (int(r->Pos.y / 2) - int(pos_.y / 2 - render_center_y_ - y_)) * float(engine->getUIHeight()) / (2 * render_center_y_);
+            float sx = (int(r->PosRef().x) - int(pos_.x - render_center_x_ - x_)) * float(engine->getUIWidth()) / (2 * render_center_x_);
+            float sy = (int(r->PosRef().y / 2) - int(pos_.y / 2 - render_center_y_ - y_)) * float(engine->getUIHeight()) / (2 * render_center_y_);
             if (sy < hudTop() && sx >= rect.x && sx <= rect.x + rect.w && sy >= rect.y && sy <= rect.y + rect.h)
             {
                 selected_roles_.push_back(r);
@@ -459,15 +459,15 @@ void BattleSceneRTS::issueMoveOrder(int x, int y)
     }
     for (auto role : selected_roles_)
     {
-        if (role->Dead) { continue; }
-        const auto start = pos90To45(role->Pos.x, role->Pos.y);
+        if (role->DeadRef()) { continue; }
+        const auto start = pos90To45(role->PosRef().x, role->PosRef().y);
         auto assigned = destinations.end();
         for (auto candidate = destinations.begin(); candidate != destinations.end(); ++candidate)
         {
             auto goal = pos45To90(candidate->x, candidate->y);
             if (std::any_of(battle_roles_.begin(), battle_roles_.end(), [&](Role* other)
                     {
-                        return other != role && !other->Dead && EuclidDis(goal, other->Pos) < TILE_W * 1.5;
+                        return other != role && !other->DeadRef() && EuclidDis(goal, other->PosRef()) < TILE_W * 1.5;
                     }))
             {
                 continue;
@@ -485,7 +485,7 @@ void BattleSceneRTS::issueMoveOrder(int x, int y)
         attack_targets_.erase(role);
         retaliation_targets_.erase(role);
         move_orders_.insert_or_assign(role, MoveOrder{ std::move(way_que_) });
-        role->FindingWay = 0;
+        role->FindingWayRef() = 0;
         auto goal = pos45To90(assigned->x, assigned->y);
         std::erase_if(destinations, [&](const Point& candidate)
             {
@@ -497,23 +497,23 @@ void BattleSceneRTS::issueMoveOrder(int x, int y)
 bool BattleSceneRTS::canMoveDirectly(Role* role, Point destination)
 {
     const auto goal = pos45To90(destination.x, destination.y);
-    const auto delta = goal - role->Pos;
+    const auto delta = goal - role->PosRef();
     const double length_sq = double(delta.x) * delta.x + double(delta.y) * delta.y;
     if (length_sq == 0) { return true; }
 
     const int separation = TILE_W * 1.5;
     for (auto other : battle_roles_)
     {
-        if (other == role || other->Dead) { continue; }
-        const auto offset = other->Pos - role->Pos;
+        if (other == role || other->DeadRef()) { continue; }
+        const auto offset = other->PosRef() - role->PosRef();
         const double along = double(offset.x) * delta.x + double(offset.y) * delta.y;
         if (along <= 0) { continue; }    // Existing overlap is fine when moving apart.
         const double t = std::min(along / length_sq, 1.0);
         if (EuclidDis(offset.x - t * delta.x, offset.y - t * delta.y) < separation) { return false; }
     }
 
-    auto tile = pos90To45(role->Pos.x, role->Pos.y);
-    const auto from = role->Pos - pos45To90(tile.x, tile.y);
+    auto tile = pos90To45(role->PosRef().x, role->PosRef().y);
+    const auto from = role->PosRef() - pos45To90(tile.x, tile.y);
     const double x = tile.x + (double(from.x) + from.y) / (2 * TILE_W);
     const double y = tile.y + (double(from.y) - from.x) / (2 * TILE_W);
     const int step_x = destination.x >= x ? 1 : -1;
@@ -540,12 +540,12 @@ bool BattleSceneRTS::followMoveOrder(Role* role)
 {
     const auto it = move_orders_.find(role);
     if (it == move_orders_.end()) { return false; }
-    if (role->Dead)
+    if (role->DeadRef())
     {
         move_orders_.erase(it);
         return true;
     }
-    if (role->Frozen || role->CoolDown || role->Pos.z > 0 || role->Velocity.norm() >= 0.1) { return true; }
+    if (role->FrozenRef() || role->CoolDownRef() || role->PosRef().z > 0 || role->VelocityRef().norm() >= 0.1) { return true; }
 
     auto& order = it->second;
     while (!order.path.empty())
@@ -559,7 +559,7 @@ bool BattleSceneRTS::followMoveOrder(Role* role)
             order.segment = next == order.path.end() ? order.path.size() : next - order.path.begin() + 1;
         }
         const auto tile = order.path[order.segment - 1];
-        auto direction = pos45To90(tile.x, tile.y) - role->Pos;
+        auto direction = pos45To90(tile.x, tile.y) - role->PosRef();
         direction.z = 0;
         const double distance = direction.norm();
         if (distance < 0.1)
@@ -568,12 +568,12 @@ bool BattleSceneRTS::followMoveOrder(Role* role)
             order.segment = 0;
             continue;
         }
-        role->RealTowards = direction.normTo(1);
-        const auto next = role->Pos + role->RealTowards * std::min(distance, role->Speed / 30.0);
+        role->RealTowardsRef() = direction.normTo(1);
+        const auto next = role->PosRef() + role->RealTowardsRef() * std::min(distance, role->Speed / 30.0);
         if (canWalk90(next, role))
         {
-            role->OperationType = -1;
-            role->Pos = next;
+            role->OperationTypeRef() = -1;
+            role->PosRef() = next;
             order.blocked_frames = 0;
         }
         else
@@ -685,7 +685,7 @@ void BattleSceneRTS::dealEvent(EngineEvent& e)
             result_ = 1;
             for (auto r : friends_)
             {
-                r->ExpGot = 0;
+                r->ExpGotRef() = 0;
             }
             setExit(true);
             return;
@@ -773,7 +773,7 @@ void BattleSceneRTS::onEntrance()
             r->setPositionOnly(info_->EnemyX[i], info_->EnemyY[i]);
             r->Team = 1;
             readFightFrame(r);
-            r->FaceTowards = rand_.rand_int(4);
+            r->FaceTowardsRef() = rand_.rand_int(4);
             man_x_ = r->X();
             man_y_ = r->Y();
         }
@@ -884,7 +884,7 @@ void BattleSceneRTS::onEntrance()
         }
     }
     menu_->setVisible(false);
-    pos_ = role_->Pos;
+    pos_ = role_->PosRef();
 }
 
 void BattleSceneRTS::onExit()
@@ -901,7 +901,7 @@ void BattleSceneRTS::backRun1()
     }
     for (auto r : battle_roles_)
     {
-        r->HurtThisFrame = 0;
+        r->HurtThisFrameRef() = 0;
         for (auto m : r->getLearnedMagics())
         {
             if (special_magic_effect_every_frame_.count(m->Name))
@@ -909,77 +909,77 @@ void BattleSceneRTS::backRun1()
                 special_magic_effect_every_frame_[m->Name](r);
             }
         }
-        decreaseToZero(r->Frozen);
-        decreaseToZero(r->Shake);
-        if (r->Frozen > 0)
+        decreaseToZero(r->FrozenRef());
+        decreaseToZero(r->ShakeRef());
+        if (r->FrozenRef() > 0)
         {
             continue;
         }
 
         //更新速度，加速度，力学位置
         {
-            auto p = r->Pos + r->Velocity;
+            auto p = r->PosRef() + r->VelocityRef();
             int dis = -1;
-            if (r->OperationType == 3) { dis = 1; }
+            if (r->OperationTypeRef() == 3) { dis = 1; }
             if (canWalk90(p, r, dis))
             {
-                r->Pos = p;
+                r->PosRef() = p;
             }
             else
             {
-                r->Velocity = { 0, 0, 0 };
+                r->VelocityRef() = { 0, 0, 0 };
             }
-            //r->FaceTowards = rand_.rand() * 4;
-            if (r->Pos.z < 0)
+            //r->FaceTowardsRef() = rand_.rand() * 4;
+            if (r->PosRef().z < 0)
             {
-                r->Pos.z = 0;
+                r->PosRef().z = 0;
             }
-            if (r->Pos.z == 0 && r->Velocity.norm() != 0)
+            if (r->PosRef().z == 0 && r->VelocityRef().norm() != 0)
             {
-                auto f = -r->Velocity;
+                auto f = -r->VelocityRef();
                 f.normTo(friction_);
-                r->Acceleration = { f.x, f.y, gravity_ };
+                r->AccelerationRef() = { f.x, f.y, gravity_ };
             }
             else
             {
-                r->Acceleration = { 0, 0, gravity_ };
+                r->AccelerationRef() = { 0, 0, gravity_ };
             }
-            r->Velocity += r->Acceleration;
-            if (r->Pos.z == 0)
+            r->VelocityRef() += r->AccelerationRef();
+            if (r->PosRef().z == 0)
             {
-                r->Velocity.z = 0;
+                r->VelocityRef().z = 0;
             }
-            if (r->Velocity.norm() < 0.1)
+            if (r->VelocityRef().norm() < 0.1)
             {
-                r->Velocity.x = 0;
-                r->Velocity.y = 0;
+                r->VelocityRef().x = 0;
+                r->VelocityRef().y = 0;
             }
         }
         //else
         //{
-        //    r->Velocity = { 0, 0 };
+        //    r->VelocityRef() = { 0, 0 };
         //    if (r->HP <= 0)
         //    {
-        //        r->Dead = 1;
+        //        r->DeadRef() = 1;
         //        //此处只为严格化，但与击退部分可能冲突
         //    }
         //}
-        decreaseToZero(r->CoolDown);
-        if (r->CoolDown == 0)
+        decreaseToZero(r->CoolDownRef());
+        if (r->CoolDownRef() == 0)
         {
             if (simulation_frame_ % 3 == 0)
             {
                 r->PhysicalPower += 1;
             }
             r->MP += 1;
-            r->ActFrame = 0;
-            //r->OperationType = -1;
-            r->ActType = -1;
-            r->HaveAction = 0;
+            r->ActFrameRef() = 0;
+            //r->OperationTypeRef() = -1;
+            r->ActTypeRef() = -1;
+            r->HaveActionRef() = 0;
         }
-        decreaseToZero(r->HurtFrame);
-        decreaseToZero(r->Attention);
-        decreaseToZero(r->Invincible);
+        decreaseToZero(r->HurtFrameRef());
+        decreaseToZero(r->AttentionRef());
+        decreaseToZero(r->InvincibleRef());
     }
 
     //if (simulation_frame_ % 2 == 0)
@@ -1016,19 +1016,19 @@ void BattleSceneRTS::backRun1()
                 }
                 //追踪
                 double n = ae.Velocity.norm();
-                auto p = (r->Pos - ae.Pos).normTo(n / 20.0);
+                auto p = (r->PosRef() - ae.Pos).normTo(n / 20.0);
                 ae.Velocity += p;
                 ae.Velocity.normTo(n);
                 r = findNearestEnemy(ae.Attacker->Team, ae.Pos);
             }
             //是否打中了敌人
-            if (r && !r->HurtFrame
-                && !r->Invincible
-                && r->Dead == 0
+            if (r && !r->HurtFrameRef()
+                && !r->InvincibleRef()
+                && r->DeadRef() == 0
                 && ae.Attacker
                 && r->Team != ae.Attacker->Team
                 && ae.Defender.count(r) == 0
-                && EuclidDis(r->Pos, ae.Pos) <= TILE_W * 2)
+                && EuclidDis(r->PosRef(), ae.Pos) <= TILE_W * 2)
             {
                 if (ae.UsingMagic)
                 {
@@ -1044,8 +1044,8 @@ void BattleSceneRTS::backRun1()
                         retaliation_targets_[r] = ae.Attacker;
                     }
                 }
-                r->Frozen = 20;
-                r->Shake = 20;
+                r->FrozenRef() = 20;
+                r->ShakeRef() = 20;
                 //slow_ = 1;
                 if (ae.OperationType >= 0)
                 {
@@ -1121,7 +1121,7 @@ void BattleSceneRTS::backRun1()
     //此处计算累积伤害
     for (auto r : battle_roles_)
     {
-        int hurt = r->HurtThisFrame;
+        int hurt = r->HurtThisFrameRef();
         if (hurt > 0)
         {
             TextEffect te;
@@ -1143,15 +1143,15 @@ void BattleSceneRTS::backRun1()
             if (r->HP <= 0)
             {
                 //LOG("{} has been beat\n", r->Name);
-                r->Dead = 1;
+                r->DeadRef() = 1;
                 dying_ = r;
                 r->HP = 0;
-                //r->Velocity = r->Pos - ae1.Attacker->Pos;
-                r->Velocity.normTo(15);    //因为已经有击退速度，可以直接利用
-                r->Velocity.z = 12;
-                //r->Velocity.normTo(std::min(hurt / 1.0, 15.0));
-                r->Velocity.normTo(hurt / 2.0);
-                r->Frozen = 5;
+                //r->VelocityRef() = r->PosRef() - ae1.Attacker->PosRef();
+                r->VelocityRef().normTo(15);    //因为已经有击退速度，可以直接利用
+                r->VelocityRef().z = 12;
+                //r->VelocityRef().normTo(std::min(hurt / 1.0, 15.0));
+                r->VelocityRef().normTo(hurt / 2.0);
+                r->FrozenRef() = 5;
             }
         }
         r->HP = GameUtil::clamp(r->HP, 0, r->MaxHP);
@@ -1191,9 +1191,9 @@ void BattleSceneRTS::backRun1()
             {
                 battle_roles_.push_back(enemies_.front());
                 enemies_.pop_front();
-                battle_roles_.back()->Attention = 30;
-                battle_roles_.back()->CoolDown = 30;
-                battle_roles_.back()->Invincible = 30;
+                battle_roles_.back()->AttentionRef() = 30;
+                battle_roles_.back()->CoolDownRef() = 30;
+                battle_roles_.back()->InvincibleRef() = 30;
             }
         }
         //亮血条
@@ -1216,7 +1216,7 @@ void BattleSceneRTS::backRun1()
             {
                 if (dying_)
                 {
-                    pos_ = dying_->Pos;
+                    pos_ = dying_->PosRef();
                 }
                 close_up_ = 60;
                 shake_ = 60;
@@ -1236,15 +1236,15 @@ void BattleSceneRTS::backRun1()
 
 void BattleSceneRTS::Action(Role* r)
 {
-    if (r->HaveAction)
+    if (r->HaveActionRef())
     {
         //音效和动画
-        if (r->OperationType >= 0
-            //&& r->ActFrame == r->FightFrame[r->ActType] - 3
-            && r->ActFrame == calCast(r->ActType, r->OperationType, r))
+        if (r->OperationTypeRef() >= 0
+            //&& r->ActFrameRef() == r->FightFrameRef()[r->ActTypeRef()] - 3
+            && r->ActFrameRef() == calCast(r->ActTypeRef(), r->OperationTypeRef(), r))
         {
-            //r->HaveAction = 0;
-            r->PreActTimer = simulation_frame_;
+            //r->HaveActionRef() = 0;
+            r->PreActTimerRef() = simulation_frame_;
             for (auto m : r->getLearnedMagics())
             {
                 if (special_magic_effect_attack_.count(m->Name))
@@ -1253,9 +1253,9 @@ void BattleSceneRTS::Action(Role* r)
                 }
             }
             Magic* magic = nullptr;
-            if (r->UsingMagic)
+            if (r->UsingMagicRef())
             {
-                magic = r->UsingMagic;
+                magic = r->UsingMagicRef();
             }
             else
             {
@@ -1265,7 +1265,7 @@ void BattleSceneRTS::Action(Role* r)
                     if (r->MagicID[i] > 0)
                     {
                         auto m = Save::getInstance()->getMagic(r->MagicID[i]);
-                        if (m->MagicType == r->ActType)
+                        if (m->MagicType == r->ActTypeRef())
                         {
                             v.push_back(m);
                         }
@@ -1285,7 +1285,7 @@ void BattleSceneRTS::Action(Role* r)
             }
             else
             {
-                Audio::getInstance()->playESound(r->ActType);
+                Audio::getInstance()->playESound(r->ActTypeRef());
                 ae.setEft(11);
                 magic = Save::getInstance()->getMagic(1);
                 ae.UsingMagic = Save::getInstance()->getMagic(1);
@@ -1294,31 +1294,31 @@ void BattleSceneRTS::Action(Role* r)
             int level_index = r->getMagicLevelIndex(magic->ID);
             int needMP = magic->calNeedMP(level_index);
             ae.TotalFrame = 30;
-            //r->CoolDown += ae.TotalFrame;
+            //r->CoolDownRef() += ae.TotalFrame;
             ae.Attacker = r;
-            r->RealTowards.normTo(1);
-            ae.Pos = r->Pos + TILE_W * 2.0 * r->RealTowards;
+            r->RealTowardsRef().normTo(1);
+            ae.Pos = r->PosRef() + TILE_W * 2.0 * r->RealTowardsRef();
             ae.Frame = 0;
             if (r->Team == 0 && r == role_)
             {
-                ae.OperationType = r->OperationType;
-                //if (r->OperationType == 0 && ae.UsingMagic->AttackAreaType != 0)
+                ae.OperationType = r->OperationTypeRef();
+                //if (r->OperationTypeRef() == 0 && ae.UsingMagic->AttackAreaType != 0)
                 //{
                 //    ae.OperationType = -1;
                 //}
-                //if (r->OperationType == 2 && (ae.UsingMagic->AttackAreaType != 1 && ae.UsingMagic->AttackAreaType != 2))
+                //if (r->OperationTypeRef() == 2 && (ae.UsingMagic->AttackAreaType != 1 && ae.UsingMagic->AttackAreaType != 2))
                 //{
                 //    ae.OperationType = -1;
                 //}
-                //if (r->OperationType == 1 && ae.UsingMagic->AttackAreaType != 3)
+                //if (r->OperationTypeRef() == 1 && ae.UsingMagic->AttackAreaType != 3)
                 //{
                 //    ae.OperationType = -1;
                 //}
             }
             else
             {
-                ae.OperationType = r->OperationType;
-                if (r->OperationType == -1)
+                ae.OperationType = r->OperationTypeRef();
+                if (r->OperationTypeRef() == -1)
                 {
                     if (ae.UsingMagic->AttackAreaType == 0)
                     {
@@ -1344,11 +1344,11 @@ void BattleSceneRTS::Action(Role* r)
             if (ae.OperationType == 0)
             {
                 ae.TotalFrame = 10;
-                if (r->OperationCount == 3 && magic->AttackAreaType == 0)
+                if (r->OperationCountRef() == 3 && magic->AttackAreaType == 0)
                 {
                     ae.TotalFrame = 30;
                     ae.Strengthen = 2;
-                    ae.Velocity = r->RealTowards;
+                    ae.Velocity = r->RealTowardsRef();
                     ae.Velocity.normTo(magic->SelectDistance[level_index] / 2.0);
                     ae.Track = 1;
                 }
@@ -1367,7 +1367,7 @@ void BattleSceneRTS::Action(Role* r)
                 //count = 2;
                 auto p = ae.Pos;
                 ae.TotalFrame = 120;
-                double angle = r->RealTowards.getAngle();
+                double angle = r->RealTowardsRef().getAngle();
                 for (int i = 0; i < count; i++)
                 {
                     float a = angle - 5 / 180 * M_PI + rand_.rand() * 10 / 180 * M_PI;
@@ -1385,17 +1385,17 @@ void BattleSceneRTS::Action(Role* r)
                 auto r0 = commandTarget(r);
                 if (r->Team == 0 && !attack_targets_.contains(r))
                 {
-                    r0 = defenseTarget(r, r0, findNearestEnemy(r->Team, r->Pos));
+                    r0 = defenseTarget(r, r0, findNearestEnemy(r->Team, r->PosRef()));
                 }
                 if (r0)
                 {
-                    ae.Velocity = r0->Pos - r->Pos;
-                    r->RealTowards = ae.Velocity;
-                    //r->FaceTowards = realTowardsToFaceTowards(r->RealTowards);
+                    ae.Velocity = r0->PosRef() - r->PosRef();
+                    r->RealTowardsRef() = ae.Velocity;
+                    //r->FaceTowardsRef() = realTowardsToFaceTowards(r->RealTowardsRef());
                 }
                 else
                 {
-                    ae.Velocity = r->RealTowards;
+                    ae.Velocity = r->RealTowardsRef();
                 }
                 ae.Velocity.normTo(5);
                 ae.TotalFrame = 15 + magic->SelectDistance[level_index] * 5;
@@ -1425,17 +1425,17 @@ void BattleSceneRTS::Action(Role* r)
             }
             else if (ae.OperationType == 3)
             {
-                auto acc = r->RealTowards;
+                auto acc = r->RealTowardsRef();
                 acc.normTo(std::min(4.0, r->Speed / 30.0) * 1.7);
-                r->Velocity = acc;
-                //r->Acceleration += acc;
+                r->VelocityRef() = acc;
+                //r->AccelerationRef() += acc;
                 //r->VelocitytFrame = 10;
-                r->ActType = 0;
+                r->ActTypeRef() = 0;
                 auto p = ae.Pos;
                 int count = std::min(3, (r->Speed + r->getActProperty(ae.UsingMagic->MagicType)) / 60);
                 for (int i = 0; i < count; i++)
                 {
-                    ae.Pos = p + r->Velocity * (i - 1) * 2;
+                    ae.Pos = p + r->VelocityRef() * (i - 1) * 2;
                     ae.Frame += 3;
                     attack_effects_.push_back(ae);
                 }
@@ -1443,12 +1443,12 @@ void BattleSceneRTS::Action(Role* r)
             }
             LOG("{} use {} as {}\n", ae.Attacker->Name, ae.UsingMagic->Name, ae.OperationType);
             r->MP -= needMP;
-            r->UsingMagic = nullptr;
+            r->UsingMagicRef() = nullptr;
         }
 
-        if (r->UsingItem)
+        if (r->UsingItemRef())
         {
-            Item* item = r->UsingItem;
+            Item* item = r->UsingItemRef();
             if (item->ItemType == 3)
             {
                 // 药品直接服用
@@ -1470,15 +1470,15 @@ void BattleSceneRTS::Action(Role* r)
                 auto r0 = commandTarget(r);
                 if (r0)
                 {
-                    ae1.Velocity = r0->Pos - r->Pos;
+                    ae1.Velocity = r0->PosRef() - r->PosRef();
                 }
                 else
                 {
-                    ae1.Velocity = r->RealTowards;
+                    ae1.Velocity = r->RealTowardsRef();
                 }
                 ae1.Velocity.normTo(10);
                 ae1.Attacker = r;
-                ae1.Pos = r->Pos;
+                ae1.Pos = r->PosRef();
                 ae1.UsingHiddenWeapon = item;
                 ae1.Through = 0;
                 ae1.setEft(item->HiddenWeaponEffectID);
@@ -1489,24 +1489,24 @@ void BattleSceneRTS::Action(Role* r)
             }
             // 减少数量
             Event::getInstance()->addItemWithoutHint(item->ID, -1);
-            r->UsingItem = nullptr;
+            r->UsingItemRef() = nullptr;
         }
 
-        r->ActFrame++;
+        r->ActFrameRef()++;
     }
 }
 
 bool BattleSceneRTS::isAttackTargetValid(const Role* role, Role* target) const
 {
     return target && std::find(battle_roles_.begin(), battle_roles_.end(), target) != battle_roles_.end()
-        && !target->Dead && target->Team != role->Team;
+        && !target->DeadRef() && target->Team != role->Team;
 }
 
 Role* BattleSceneRTS::commandTarget(Role* role)
 {
     if (role->Team != 0)
     {
-        return findNearestEnemy(role->Team, role->Pos);
+        return findNearestEnemy(role->Team, role->PosRef());
     }
     for (auto targets : { &attack_targets_, &retaliation_targets_ })
     {
@@ -1534,9 +1534,9 @@ int BattleSceneRTS::attackRange(const Magic* magic)
 
 Role* BattleSceneRTS::defenseTarget(Role* role, Role* preferred, Role* nearest) const
 {
-    const int range = attackRange(role->UsingMagic);
-    if (preferred && EuclidDis(role->Pos, preferred->Pos) <= range) { return preferred; }
-    if (nearest && EuclidDis(role->Pos, nearest->Pos) <= range) { return nearest; }
+    const int range = attackRange(role->UsingMagicRef());
+    if (preferred && EuclidDis(role->PosRef(), preferred->PosRef()) <= range) { return preferred; }
+    if (nearest && EuclidDis(role->PosRef(), nearest->PosRef()) <= range) { return nearest; }
     return nullptr;
 }
 
@@ -1544,9 +1544,9 @@ void BattleSceneRTS::AI(Role* r)
 {
     if (followMoveOrder(r)) { return; }
     if ((r != role_ || r->Auto)
-        && r->Dead == 0)
+        && r->DeadRef() == 0)
     {
-        if (r->CoolDown == 0)
+        if (r->CoolDownRef() == 0)
         {
             auto r0 = commandTarget(r);
             const bool defending = r->Team == 0 && !attack_targets_.contains(r);
@@ -1554,17 +1554,17 @@ void BattleSceneRTS::AI(Role* r)
             double nearest_distance = 0;
             if (defending)
             {
-                nearest = findNearestEnemy(r->Team, r->Pos);
+                nearest = findNearestEnemy(r->Team, r->PosRef());
                 if (!nearest) { return; }
-                nearest_distance = EuclidDis(r->Pos, nearest->Pos);
+                nearest_distance = EuclidDis(r->PosRef(), nearest->PosRef());
             }
             const auto canDefendWith = [&](Magic* magic)
             {
                 return nearest_distance <= attackRange(magic)
                     && (r != role_ || r->getEquipMagicOfRoleIndex(magic) != 3);
             };
-            if (defending && r->UsingMagic && !canDefendWith(r->UsingMagic)) { r->UsingMagic = nullptr; }
-            if (r->UsingMagic == nullptr)
+            if (defending && r->UsingMagicRef() && !canDefendWith(r->UsingMagicRef())) { r->UsingMagicRef() = nullptr; }
+            if (r->UsingMagicRef() == nullptr)
             {
                 if (r == role_)    //主角只能使用已装备的武学，几率相同
                 {
@@ -1580,7 +1580,7 @@ void BattleSceneRTS::AI(Role* r)
                     if (!v.empty())
                     {
                         int index = rand_.rand() * v.size();
-                        r->UsingMagic = v[index];
+                        r->UsingMagicRef() = v[index];
                     }
                 }
                 else
@@ -1596,7 +1596,7 @@ void BattleSceneRTS::AI(Role* r)
                     }
                     if (v.size() == 1)
                     {
-                        r->UsingMagic = v[0];
+                        r->UsingMagicRef() = v[0];
                     }
                     else if (!v.empty())
                     {
@@ -1614,7 +1614,7 @@ void BattleSceneRTS::AI(Role* r)
                         {
                             if (select < hurt[i])
                             {
-                                r->UsingMagic = v[i];
+                                r->UsingMagicRef() = v[i];
                                 break;
                             }
                         }
@@ -1623,38 +1623,38 @@ void BattleSceneRTS::AI(Role* r)
             }
             if (defending)
             {
-                if (!r->UsingMagic) { return; }
+                if (!r->UsingMagicRef()) { return; }
                 r0 = defenseTarget(r, r0, nearest);
             }
             if (r0)
             {
-                r->RealTowards = r0->Pos - r->Pos;
-                //r->FaceTowards = realTowardsToFaceTowards(r->RealTowards);
-                r->RealTowards.normTo(1);
-                const int dis = attackRange(r->UsingMagic);
+                r->RealTowardsRef() = r0->PosRef() - r->PosRef();
+                //r->FaceTowardsRef() = realTowardsToFaceTowards(r->RealTowardsRef());
+                r->RealTowardsRef().normTo(1);
+                const int dis = attackRange(r->UsingMagicRef());
                 double speed = r->Speed / 30.0;
-                if (EuclidDis(r->Pos, r0->Pos) > dis)
+                if (EuclidDis(r->PosRef(), r0->PosRef()) > dis)
                 {
                     if (r->Team == 0 && attack_targets_.count(r) == 0)
                     {
                         return;
                     }
-                    auto p = r->Pos + speed * r->RealTowards;
-                    if (canWalk90(p, r) && r->FindingWay == 0)
+                    auto p = r->PosRef() + speed * r->RealTowardsRef();
+                    if (canWalk90(p, r) && r->FindingWayRef() == 0)
                     {
-                        r->OperationType = -1;
-                        r->Pos = p;
+                        r->OperationTypeRef() = -1;
+                        r->PosRef() = p;
                     }
-                    else if (r->Velocity.norm() < 0.1)
+                    else if (r->VelocityRef().norm() < 0.1)
                     {
                         //用复杂路径法查找一个目标并接近
                         MapSquareInt dis_layer;
                         dis_layer.resize(COORD_COUNT);
-                        auto p_enemy45 = pos90To45(r0->Pos.x, r0->Pos.y);
+                        auto p_enemy45 = pos90To45(r0->PosRef().x, r0->PosRef().y);
                         calDistanceLayer(p_enemy45.x, p_enemy45.y, dis_layer, 64);
-                        auto p_self45 = pos90To45(r->Pos.x, r->Pos.y);
+                        auto p_self45 = pos90To45(r->PosRef().x, r->PosRef().y);
                         int max_dis45 = 65;
-                        Pointf p_target = r->Pos;
+                        Pointf p_target = r->PosRef();
                         for (int x = p_self45.x - 1; x <= p_self45.x + 1; x++)
                         {
                             for (int y = p_self45.y - 1; y <= p_self45.y + 1; y++)
@@ -1672,57 +1672,57 @@ void BattleSceneRTS::AI(Role* r)
                                 }
                             }
                         }
-                        r->FindingWay = max_dis45 < 65;
-                        if (r->FindingWay)
+                        r->FindingWayRef() = max_dis45 < 65;
+                        if (r->FindingWayRef())
                         {
-                            r->OperationType = -1;
-                            r->RealTowards = p_target - r->Pos;
-                            r->RealTowards.normTo(1);
-                            r->Velocity = r->RealTowards * speed;
+                            r->OperationTypeRef() = -1;
+                            r->RealTowardsRef() = p_target - r->PosRef();
+                            r->RealTowardsRef().normTo(1);
+                            r->VelocityRef() = r->RealTowardsRef() * speed;
                         }
                     }
                 }
                 else
                 {
-                    r->FindingWay = 0;
-                    if (r->PhysicalPower >= 30 && r->UsingMagic)
+                    r->FindingWayRef() = 0;
+                    if (r->PhysicalPower >= 30 && r->UsingMagicRef())
                     {
                         //点攻击疯狗咬即可
-                        if (r->UsingMagic->AttackAreaType == 0 || rand_.rand() < 0.75 && r->UsingMagic->AttackAreaType != 0)
+                        if (r->UsingMagicRef()->AttackAreaType == 0 || rand_.rand() < 0.75 && r->UsingMagicRef()->AttackAreaType != 0)
                         {
                             //attack
-                            auto m = r->UsingMagic;
+                            auto m = r->UsingMagicRef();
                             if (m)
                             {
                                 if (r == role_)
                                 {
-                                    r->OperationType = r->getEquipMagicOfRoleIndex(m);
+                                    r->OperationTypeRef() = r->getEquipMagicOfRoleIndex(m);
                                 }
                                 else
                                 {
                                     if (m->AttackAreaType == 0)
                                     {
-                                        r->OperationType = 0;
+                                        r->OperationTypeRef() = 0;
                                     }
                                     else if (m->AttackAreaType == 1 || m->AttackAreaType == 2)
                                     {
-                                        r->OperationType = 2;
+                                        r->OperationTypeRef() = 2;
                                     }
                                     else if (m->AttackAreaType == 3)
                                     {
-                                        r->OperationType = 1;
+                                        r->OperationTypeRef() = 1;
                                     }
                                 }
-                                r->CoolDown = calCoolDown(m->MagicType, r->OperationType, r);
-                                r->ActFrame = 0;
-                                r->ActType = m->MagicType;
-                                r->HaveAction = 1;
+                                r->CoolDownRef() = calCoolDown(m->MagicType, r->OperationTypeRef(), r);
+                                r->ActFrameRef() = 0;
+                                r->ActTypeRef() = m->MagicType;
+                                r->HaveActionRef() = 1;
                                 //TextEffect te;
                                 //te.Text = m->Name;
                                 //te.Size = 15;
                                 //te.Type = 1;
-                                //te.Pos.x = r->Pos.x - 15 * te.Text.size() / 3;
-                                //te.Pos.y = r->Pos.y;
+                                //te.Pos.x = r->PosRef().x - 15 * te.Text.size() / 3;
+                                //te.Pos.y = r->PosRef().y;
                                 //te.Color = { 255, 0, 0, 255 };
                                 //te.Frame = 15;
                                 //text_effects_.push_back(te);
@@ -1741,7 +1741,7 @@ void BattleSceneRTS::onPressedCancel()
 
 void BattleSceneRTS::renderExtraRoleInfo(Role* r, int x, int y)
 {
-    if (!r || r->Dead || (r->Team == 0 && std::find(selected_roles_.begin(), selected_roles_.end(), r) == selected_roles_.end()))
+    if (!r || r->DeadRef() || (r->Team == 0 && std::find(selected_roles_.begin(), selected_roles_.end(), r) == selected_roles_.end()))
     {
         return;
     }
@@ -1756,7 +1756,7 @@ void BattleSceneRTS::renderExtraRoleInfo(Role* r, int x, int y)
     int tile_scale = (std::max)(1, TILE_W / TILE_W_0);
     int hp_max_w = 24 * tile_scale;
     int hp_x = x - hp_max_w / 2;
-    int hp_y = y - int(r->Pos.z) - 60 * tile_scale;
+    int hp_y = y - int(r->PosRef().z) - 60 * tile_scale;
     int hp_h = 3 * tile_scale;
     const double perc = std::clamp(double(r->HP) / (std::max)(1, (int)r->MaxHP), 0.0, 1.0);
     double alpha = 1;
@@ -1803,25 +1803,25 @@ void BattleSceneRTS::setRoleInitState(Role* r)
 
     auto p = pos45To90(r->X(), r->Y());
 
-    r->Pos.x = p.x;
-    r->Pos.y = p.y;
-    if (r->FaceTowards == Towards_RightDown)
+    r->PosRef().x = p.x;
+    r->PosRef().y = p.y;
+    if (r->FaceTowardsRef() == Towards_RightDown)
     {
-        r->RealTowards = { 1, 1 };
+        r->RealTowardsRef() = { 1, 1 };
     }
-    if (r->FaceTowards == Towards_RightUp)
+    if (r->FaceTowardsRef() == Towards_RightUp)
     {
-        r->RealTowards = { 1, -1 };
+        r->RealTowardsRef() = { 1, -1 };
     }
-    if (r->FaceTowards == Towards_LeftDown)
+    if (r->FaceTowardsRef() == Towards_LeftDown)
     {
-        r->RealTowards = { -1, 1 };
+        r->RealTowardsRef() = { -1, 1 };
     }
-    if (r->FaceTowards == Towards_LeftUp)
+    if (r->FaceTowardsRef() == Towards_LeftUp)
     {
-        r->RealTowards = { -1, -1 };
+        r->RealTowardsRef() = { -1, -1 };
     }
-    r->Acceleration = { 0, 0, gravity_ };
+    r->AccelerationRef() = { 0, 0, gravity_ };
 }
 
 Role* BattleSceneRTS::findNearestEnemy(int team, Pointf p)
@@ -1830,9 +1830,9 @@ Role* BattleSceneRTS::findNearestEnemy(int team, Pointf p)
     Role* r0 = nullptr;
     for (auto r1 : battle_roles_)
     {
-        if (r1->Dead == 0 && team != r1->Team)
+        if (r1->DeadRef() == 0 && team != r1->Team)
         {
-            auto dis1 = EuclidDis(p, r1->Pos);
+            auto dis1 = EuclidDis(p, r1->PosRef());
             if (dis1 < dis)
             {
                 dis = dis1;
@@ -1849,9 +1849,9 @@ Role* BattleSceneRTS::findFarthestEnemy(int team, Pointf p)
     Role* r0 = nullptr;
     for (auto r1 : battle_roles_)
     {
-        if (r1->Dead == 0 && team != r1->Team)
+        if (r1->DeadRef() == 0 && team != r1->Team)
         {
-            auto dis1 = EuclidDis(p, r1->Pos);
+            auto dis1 = EuclidDis(p, r1->PosRef());
             if (dis1 > dis)
             {
                 dis = dis1;
@@ -1916,8 +1916,8 @@ void BattleSceneRTS::defaultMagicEffect(AttackEffect& ae, Role* r)
     hurt *= ae.Strengthen;                         //强化
     hurt *= 1 - 0.5 * ae.Frame / ae.TotalFrame;    //距离衰减
     //角度
-    auto atk_dir = ae.Pos - r->Pos;
-    auto angle = acos((atk_dir.x * r->RealTowards.x + atk_dir.y * r->RealTowards.y) / atk_dir.norm() / r->RealTowards.norm());
+    auto atk_dir = ae.Pos - r->PosRef();
+    auto angle = acos((atk_dir.x * r->RealTowardsRef().x + atk_dir.y * r->RealTowardsRef().y) / atk_dir.norm() / r->RealTowardsRef().norm());
     if (angle >= M_PI * 0.25 && angle < M_PI * 0.75)
     {
         hurt *= 1.5;
@@ -1943,17 +1943,17 @@ void BattleSceneRTS::defaultMagicEffect(AttackEffect& ae, Role* r)
     if (ae.OperationType == 3)
     {
         hurt /= 1.5;
-        r->Frozen += 5;
+        r->FrozenRef() += 5;
     }
     //击退
-    auto v = r->Pos - ae.Attacker->Pos;
+    auto v = r->PosRef() - ae.Attacker->PosRef();
     v.normTo(2);
-    r->Velocity += v;
-    if (r->Velocity.norm() > 3)
+    r->VelocityRef() += v;
+    if (r->VelocityRef().norm() > 3)
     {
-        r->Velocity.normTo(3);
+        r->VelocityRef().normTo(3);
     }
-    r->HurtFrame = 1;    //相当于无敌时间
+    r->HurtFrameRef() = 1;    //相当于无敌时间
 
     //用内力抵消硬直
     if (r->MP >= hurt / 10)
@@ -1962,8 +1962,8 @@ void BattleSceneRTS::defaultMagicEffect(AttackEffect& ae, Role* r)
     }
     else
     {
-        r->Frozen += 10;    //硬直
-        //r->ActType = -1;
+        r->FrozenRef() += 10;    //硬直
+        //r->ActTypeRef() = -1;
         //r->ActType2 = -1;
     }
 
@@ -1975,11 +1975,11 @@ void BattleSceneRTS::defaultMagicEffect(AttackEffect& ae, Role* r)
         {
             if (act_type == 1)
             {
-                r->Frozen += 10;    //拳法打硬直
+                r->FrozenRef() += 10;    //拳法打硬直
             }
             if (act_type == 2)
             {
-                ae.Attacker->CoolDown *= 0.5;    //剑法冷却缩短
+                ae.Attacker->CoolDownRef() *= 0.5;    //剑法冷却缩短
             }
             if (act_type == 3)
             {
@@ -1990,7 +1990,7 @@ void BattleSceneRTS::defaultMagicEffect(AttackEffect& ae, Role* r)
                 //特殊会随机附加行动方向
                 Pointf p{ float(rand_.rand()), float(rand_.rand()), 0 };
                 p.normTo(1);
-                r->Velocity += p;
+                r->VelocityRef() += p;
             }
         }
     }
@@ -2007,11 +2007,11 @@ void BattleSceneRTS::defaultMagicEffect(AttackEffect& ae, Role* r)
         ae.NoHurt = 1;
         ae.Frame = std::max(ae.TotalFrame - 15, ae.Frame);
     }
-    ae.Attacker->ExpGot += hurt / 2;
+    ae.Attacker->ExpGotRef() += hurt / 2;
     //扣HP或MP
     if (ae.UsingHiddenWeapon || ae.UsingMagic->HurtType == 0)
     {
-        r->HurtThisFrame += hurt;
+        r->HurtThisFrameRef() += hurt;
     }
     if (ae.UsingMagic && ae.UsingMagic->HurtType == 1)
     {
@@ -2030,18 +2030,18 @@ int BattleSceneRTS::calRolePic(Role* r, int style, int frame)
     {
         for (int i = 0; i < 5; i++)
         {
-            if (r->FightFrame[i] > 0)
+            if (r->FightFrameRef()[i] > 0)
             {
-                return r->FightFrame[i] * r->FaceTowards;
+                return r->FightFrameRef()[i] * r->FaceTowardsRef();
             }
         }
     }
-    if (r->FightFrame[style] <= 0)
+    if (r->FightFrameRef()[style] <= 0)
     {
         //改为选一个存在的动作，否则看不出是在攻击
         for (int i = 0; i < 5; i++)
         {
-            if (r->FightFrame[i] > 0)
+            if (r->FightFrameRef()[i] > 0)
             {
                 style = i;
             }
@@ -2053,18 +2053,18 @@ int BattleSceneRTS::calRolePic(Role* r, int style, int frame)
         if (i == style)
         {
             //停留在最后一帧
-            if (frame < r->FightFrame[style] - 2)
+            if (frame < r->FightFrameRef()[style] - 2)
             {
-                return total + r->FightFrame[style] * r->FaceTowards + frame;
+                return total + r->FightFrameRef()[style] * r->FaceTowardsRef() + frame;
             }
             else
             {
-                return total + r->FightFrame[style] * r->FaceTowards + r->FightFrame[style] - 2;
+                return total + r->FightFrameRef()[style] * r->FaceTowardsRef() + r->FightFrameRef()[style] - 2;
             }
         }
-        total += r->FightFrame[i] * 4;
+        total += r->FightFrameRef()[i] * 4;
     }
-    return r->FaceTowards;
+    return r->FaceTowardsRef();
 }
 
 void BattleSceneRTS::makeSpecialMagicEffect()

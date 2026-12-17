@@ -36,7 +36,18 @@ def main():
             off += len(data)
         for cp, data in glyphs:
             f.write(data)
-    print('wrote', out, len(glyphs), 'glyphs', off, 'bytes')
+    # direct codepoint -> file offset table (65536 x uint32) so the ESP32 can
+    # look up a glyph with a single seek+read instead of a binary search
+    idx_path = out[:-4] + '.idx' if out.lower().endswith('.ttf') else out + '.idx'
+    table = [0] * 65536
+    off = data_off
+    for cp, data in glyphs:
+        if cp < 65536:
+            table[cp] = off
+        off += len(data)
+    with open(idx_path, 'wb') as f:
+        f.write(struct.pack('<65536I', *table))
+    print('wrote', out, len(glyphs), 'glyphs', off, 'bytes;', idx_path)
 
 if __name__ == '__main__':
     main()

@@ -2,6 +2,7 @@
 #include "Types.h"
 #include <map>
 #include <vector>
+#include <deque>
 
 struct ItemList
 {
@@ -27,24 +28,16 @@ public:
     Save();
     ~Save();
 
+    void preload();
     bool load(int num);
     bool save(int num);
 
 public:
     std::vector<Role>& getRolesMem() { return roles_mem_; }
-    std::vector<Item>& getItemsMem() { return items_mem_; }
-    std::vector<SubMapInfo>& getSubMapInfosMem() { return submap_infos_mem_; }
-    std::vector<Magic>& getMagicsMem() { return magics_mem_; }
-    std::vector<Shop>& getShopsMem() { return shops_mem_; }
-    void setAllMem(std::vector<Role>&& r, std::vector<Item>&& it, std::vector<SubMapInfo>&& sm,
-        std::vector<Magic>&& mg, std::vector<Shop>&& sh)
-    {
-        roles_mem_ = std::move(r);
-        items_mem_ = std::move(it);
-        submap_infos_mem_ = std::move(sm);
-        magics_mem_ = std::move(mg);
-        shops_mem_ = std::move(sh);
-    }
+    std::deque<Item>& getItemsMem() { return items_mem_; }
+    std::deque<SubMapInfo>& getSubMapInfosMem() { return submap_infos_mem_; }
+    std::deque<Magic>& getMagicsMem() { return magics_mem_; }
+    std::deque<Shop>& getShopsMem() { return shops_mem_; }
 
 public:
     // 帮助网络交流
@@ -64,10 +57,10 @@ private:
 
     //这里实际保存所有数据
     std::vector<Role> roles_mem_;
-    std::vector<Magic> magics_mem_;
-    std::vector<Item> items_mem_;
-    std::vector<SubMapInfo> submap_infos_mem_;
-    std::vector<Shop> shops_mem_;
+    std::deque<Magic> magics_mem_;
+    std::deque<Item> items_mem_;
+    std::deque<SubMapInfo> submap_infos_mem_;
+    std::deque<Shop> shops_mem_;
 
     //下面保存的是指针，大部分时候使用
     std::vector<Role*> roles_;
@@ -90,8 +83,8 @@ private:
         }
     }
 
-    template <class T>
-    void toPtrVector(std::vector<T>& v, std::vector<T*>& v_ptr)
+    template <class T, class C>
+    void toPtrVector(C& v, std::vector<T*>& v_ptr)
     {
         v_ptr.clear();
         for (auto& i : v)
@@ -158,10 +151,18 @@ public:
 
     void makeMapsAndRepairID();
 
-    Role* getRoleByName(std::string name) { return roles_by_name_[name]; }
-    Magic* getMagicByName(std::string name) { return magics_by_name_[name]; }
-    Item* getItemByName(std::string name) { return items_by_name_[name]; }
-    SubMapInfo* getSubMapRecordByName(std::string name) { return submap_infos_by_name_[name]; }
+    // adv_kys: name lookups by linear scan (the std::map copies cost ~19 KB)
+    template <class V, class T>
+    static T* findByName(V& v, const std::string& name)
+    {
+        T* r = nullptr;
+        for (auto* p : v) { if (p->Name == name) r = p; }
+        return r;
+    }
+    Role* getRoleByName(std::string name) { return findByName<decltype(roles_), Role>(roles_, name); }
+    Magic* getMagicByName(std::string name) { return findByName<decltype(magics_), Magic>(magics_, name); }
+    Item* getItemByName(std::string name) { return findByName<decltype(items_), Item>(items_, name); }
+    SubMapInfo* getSubMapRecordByName(std::string name) { return findByName<decltype(submap_infos_), SubMapInfo>(submap_infos_, name); }
 
     Magic* getRoleLearnedMagic(Role* r, int i);
     int getRoleLearnedMagicLevelIndex(Role* r, Magic* m);

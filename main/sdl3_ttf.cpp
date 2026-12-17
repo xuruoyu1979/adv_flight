@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
+#include <string>
 #include <vector>
 
 struct TTF_Font
@@ -16,12 +17,13 @@ struct TTF_Font
     int cell_w = 16, cell_h = 16, ascent = 13, line_h = 16;
     uint32_t glyph_count = 0;
     uint32_t index_off = 0, data_off = 0;
+    std::FILE* idxfp = nullptr;      // optional direct codepoint table (65536 x u32)
     float ptsize = 16;
-    std::vector<uint32_t> cps;     // codepoints (sorted)
-    std::vector<uint32_t> offs;    // data offsets
+    // adv_kys: the codepoint index stays on SD; read entries on demand
+    // (was two std::vector<uint32_t> = 22.6 KB per opened size).
     // tiny glyph cache
     struct Cache { uint32_t cp = 0; uint8_t* bmp = nullptr; };
-    Cache cache[32];
+    Cache cache[8];
 };
 
 static const char BM_MAGIC[8] = { 'K','Y','S','B','M','F','1','\0' };
@@ -53,14 +55,11 @@ TTF_Font* TTF_OpenFont(const char* file, float ptsize)
     f->index_off = rd32(hdr + 20);
     f->data_off = rd32(hdr + 24);
     f->ptsize = ptsize;
-    f->cps.resize(f->glyph_count);
-    f->offs.resize(f->glyph_count);
-    std::fseek(fp, (long)f->index_off, SEEK_SET);
-    for (uint32_t i = 0; i < f->glyph_count; i++) {
-        uint8_t e[8];
-        if (std::fread(e, 1, 8, fp) != 8) break;
-        f->cps[i] = rd32(e);
-        f->offs[i] = rd32(e + 4);
+    {
+        std::string ip = file;
+        if (ip.size() > 4 && ip.compare(ip.size() - 4, 4, ".ttf") == 0) ip = ip.substr(0, ip.size() - 4);
+        ip += ".idx";
+        f->idxfp = std::fopen(ip.c_str(), "rb");
     }
     return f;
 }
@@ -70,6 +69,7 @@ void TTF_CloseFont(TTF_Font* font)
     if (!font) return;
     for (auto& c : font->cache) std::free(c.bmp);
     if (font->fp) std::fclose(font->fp);
+    if (font->idxfp) std::fclose(font->idxfp);
     delete font;
 }
 
@@ -77,22 +77,37 @@ static const uint8_t* ttf_glyph(TTF_Font* f, uint32_t cp)
 {
     for (auto& c : f->cache) if (c.bmp && c.cp == cp) return c.bmp;
     // binary search
-    size_t lo = 0, hi = f->cps.size();
-    while (lo < hi) {
-        size_t mid = (lo + hi) / 2;
-        if (f->cps[mid] == cp) {
-            size_t slot = cp & 31;
-            auto& c = f->cache[slot];
-            if (!c.bmp) c.bmp = (uint8_t*)std::malloc((size_t)f->cell_w * f->cell_h);
-            if (!c.bmp) return nullptr;
-            std::fseek(f->fp, (long)f->offs[mid], SEEK_SET);
-            if (std::fread(c.bmp, 1, (size_t)f->cell_w * f->cell_h, f->fp) != (size_t)f->cell_w * f->cell_h) return nullptr;
-            c.cp = cp;
-            return c.bmp;
+    uint32_t off = 0;
+    if (f->idxfp && cp < 65536) {
+        uint8_t t[4];
+        std::fseek(f->idxfp, (long)(cp * 4), SEEK_SET);
+        if (std::fread(t, 1, 4, f->idxfp) != 4) return nullptr;
+        off = rd32(t);
+        if (!off) return nullptr;
+    } else {
+        size_t lo = 0, hi = f->glyph_count;
+        bool found = false;
+        while (lo < hi) {
+            size_t mid = (lo + hi) / 2;
+            uint8_t e[8];
+            std::fseek(f->fp, (long)(f->index_off + mid * 8), SEEK_SET);
+            if (std::fread(e, 1, 8, f->fp) != 8) return nullptr;
+            uint32_t mcp = rd32(e);
+            if (mcp == cp) { off = rd32(e + 4); found = true; break; }
+            if (mcp < cp) lo = mid + 1; else hi = mid;
         }
-        if (f->cps[mid] < cp) lo = mid + 1; else hi = mid;
+        if (!found) return nullptr;
     }
-    return nullptr;
+    {
+        size_t slot = cp & 7;
+        auto& c = f->cache[slot];
+        if (!c.bmp) c.bmp = (uint8_t*)std::malloc((size_t)f->cell_w * f->cell_h);
+        if (!c.bmp) return nullptr;
+        std::fseek(f->fp, (long)off, SEEK_SET);
+        if (std::fread(c.bmp, 1, (size_t)f->cell_w * f->cell_h, f->fp) != (size_t)f->cell_w * f->cell_h) return nullptr;
+        c.cp = cp;
+        return c.bmp;
+    }
 }
 
 // Decode next UTF-8 codepoint; returns bytes consumed (0 at end).

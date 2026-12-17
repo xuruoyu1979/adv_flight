@@ -24,12 +24,11 @@ public:
     bool isExecuting() const { return executing_; }
 
 private:
+    // adv_kys: compact command so a frame's command list stays small
     struct TextCommand
     {
         std::string text;
-        int size;
-        int x;
-        int y;
+        int16_t size, x, y;
         Color color;
         uint8_t alpha;
     };
@@ -37,21 +36,24 @@ private:
     struct FillCommand
     {
         Color color;
-        int x;
-        int y;
-        int w;
-        int h;
+        int16_t x, y, w, h;
         BlendMode blend;
+    };
+
+    struct TextureExtra
+    {
+        std::vector<Color> color_v;
+        std::vector<float> brightness_v;
     };
 
     struct TextureCommand
     {
         TextureWarpper* texture;
-        int x;
-        int y;
-        TextureManager::RenderInfo info;
-        int w;
-        int h;
+        int16_t x, y, w, h;
+        Color c;
+        uint8_t alpha, white;
+        float zoom_x, zoom_y, angle;
+        TextureExtra* extra;    // only when color_v/brightness_v are used
     };
 
     struct RawTextureCommand

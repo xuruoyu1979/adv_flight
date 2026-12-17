@@ -71,6 +71,6 @@ void ShowExp::draw()
         int x = row_x + col * item_width, y = y_ + 50 + row * row_height;
         TextureManager::getInstance()->renderTexture("head", r->HeadID, x, y, { { 255, 255, 255, 255 }, 255, 0.5, 0.5 });
         Font::getInstance()->draw(std::format("{}", r->Name), 20, x + 90, y + 30, { 255, 255, 255, 255 });
-        Font::getInstance()->draw(std::format("{}", r->ExpGot), 20, x + 90, y + 55, { 255, 255, 255, 255 });
+        Font::getInstance()->draw(std::format("{}", r->ExpGotRef()), 20, x + 90, y + 55, { 255, 255, 255, 255 });
     }
 }

@@ -13,6 +13,7 @@
 #endif
 
 extern int kys_main(int argc, char** argv);
+extern "C" void save_table_preload();
 
 static const char* TAG = "adv_kys";
 

@@ -207,7 +207,7 @@ void MainScenePaper::draw()
         {
             for (int iy = 0; iy < COORD_COUNT; iy++)
             {
-                auto tex = earth_layer_.data(ix, iy).getTexture();
+                auto tex = mmapTex(0, ix, iy);
                 if (!tex)
                 {
                     continue;
@@ -282,13 +282,13 @@ void MainScenePaper::draw()
     {
         for (int y = 0; y < COORD_COUNT; y++)
         {
-            int bx = build_x_layer_.data(x, y);
-            int by = build_y_layer_.data(x, y);
+            int bx = mapdata_.bx(x, y);
+            int by = mapdata_.by(x, y);
             if (bx < 0 || bx >= COORD_COUNT || by < 0 || by >= COORD_COUNT)
             {
                 continue;
             }
-            auto anchor_tex = building_layer_.data(bx, by).getTexture();
+            auto anchor_tex = mmapTex(2, bx, by);
             if (!anchor_tex || !isMountainTexture(anchor_tex->num_))
             {
                 continue;
@@ -305,7 +305,7 @@ void MainScenePaper::draw()
     {
         for (int iy = 0; iy < COORD_COUNT; iy++)
         {
-            if (auto tex = building_layer_.data(ix, iy).getTexture())
+            if (auto tex = mmapTex(2, ix, iy))
             {
                 auto p = pos45To90(ix, iy);
                 if (isMountainTexture(tex->num_))
@@ -644,14 +644,14 @@ void MainScenePaper::dealEvent(EngineEvent& e)
         }
         if (isBuilding(p.x, p.y))
         {
-            int buiding_x = build_x_layer_.data(p.x, p.y);
-            int buiding_y = build_y_layer_.data(p.x, p.y);
+            int buiding_x = mapdata_.bx(p.x, p.y);
+            int buiding_y = mapdata_.by(p.x, p.y);
             bool found_entrance = false;
             for (int ix = buiding_x + 1; ix > buiding_x - 9; ix--)
             {
                 for (int iy = buiding_y + 1; iy > buiding_y - 9; iy--)
                 {
-                    if (build_x_layer_.data(ix, iy) == buiding_x && build_y_layer_.data(ix, iy) == buiding_y && checkEntrance(ix, iy, true))
+                    if (mapdata_.bx(ix, iy) == buiding_x && mapdata_.by(ix, iy) == buiding_y && checkEntrance(ix, iy, true))
                     {
                         p.x = ix;
                         p.y = iy;

@@ -2,6 +2,7 @@
 #include "Engine.h"
 #include "SimpleCC.h"
 #include <map>
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 
@@ -23,7 +24,13 @@ private:
 
     std::map<std::string, TTF_Font*> font_buffer_;    //缓存字体文件
 
-    std::map<uint32_t, std::map<int, Texture*>> buffer_;    //缓存画过的字体
+    // adv_kys: bounded glyph texture cache (was an unbounded std::map of maps
+    // that grew to tens of KB on the status screen)
+    struct GlyphCacheEntry { uint32_t cp = 0; int size = 0; Texture* tex = nullptr; uint32_t age = 0; };
+    static const int GLYPH_CACHE_SIZE = 64;
+    GlyphCacheEntry glyph_cache_[GLYPH_CACHE_SIZE];
+    uint32_t glyph_clock_ = 0;
+    Texture* getGlyphTexture(uint32_t cp, int size);
 
     std::unordered_map<std::string, std::string> t2s_buffer_;    //缓存繁体转简体的结果
 

@@ -179,6 +179,35 @@ bool SDL_PollEvent(SDL_Event* e)
         }
     }
     (void)raw_ids; (void)g_events_pumped; (void)g_empty;
+    {
+        static int idle = 0; static int stage = 0; static int presses = 0; static int lastp = -1000;
+        if (g_events.empty()) {
+            idle++;
+            if (idle == 100 && stage == 0) {
+                SDL_Event ev; std::memset(&ev, 0, sizeof(ev));
+                ev.type = SDL_EVENT_KEY_DOWN; ev.key.key = SDLK_RETURN; ev.key.scancode = (SDL_Scancode)g_scancode_from_key(SDLK_RETURN); ev.key.down = true;
+                g_events.push_back(ev); stage = 1;
+                printf("[kys] autotest: ENTER down\n");
+            } else if (idle == 102 && stage == 1) {
+                SDL_Event ev; std::memset(&ev, 0, sizeof(ev));
+                ev.type = SDL_EVENT_KEY_UP; ev.key.key = SDLK_RETURN; ev.key.scancode = (SDL_Scancode)g_scancode_from_key(SDLK_RETURN); ev.key.down = false;
+                g_events.push_back(ev); stage = 2;
+                printf("[kys] autotest: ENTER up\n");
+            } else if (stage >= 2 && presses < 40 && idle > lastp + 8) {
+                lastp = idle; presses++;
+                
+                SDL_Keycode k = SDLK_RETURN;
+                if (presses == 3) k = SDLK_RIGHT;    // RandomRole: 隨機 -> 確定
+                SDL_Event ev; std::memset(&ev, 0, sizeof(ev));
+                ev.type = SDL_EVENT_KEY_DOWN; ev.key.key = k; ev.key.scancode = (SDL_Scancode)g_scancode_from_key(k); ev.key.down = true;
+                g_events.push_back(ev);
+                SDL_Event ev2; std::memset(&ev2, 0, sizeof(ev2));
+                ev2.type = SDL_EVENT_KEY_UP; ev2.key.key = k; ev2.key.scancode = (SDL_Scancode)g_scancode_from_key(k); ev2.key.down = false;
+                g_events.push_back(ev2);
+                printf("[kys] autotest: auto key #%d\n", presses);
+            }
+        }
+    }
     if (g_events.empty()) return false;
     *e = g_events.front();
     g_events.pop_front();

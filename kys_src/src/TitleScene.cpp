@@ -1,5 +1,5 @@
 ﻿#include "TitleScene.h"
-extern "C" { uint32_t kys_heap_free(void); uint32_t kys_heap_largest(void); }
+extern "C" { uint32_t kys_heap_free(void); uint32_t kys_heap_largest(void); void platform_heap_dump(void); void esp_log_level_set(const char*, int); }
 #include "Audio.h"
 #include "BattleScene.h"
 #include "Button.h"
@@ -126,6 +126,7 @@ void TitleScene::dealEvent(EngineEvent& e)
         TextureManager::getInstance()->unloadGroup("title");
         LOG("[kys] after unload title: free={} largest={}\n", kys_heap_free(), kys_heap_largest());
         LOG("[kys] before Save::load(0): free={} largest={}\n", kys_heap_free(), kys_heap_largest());
+        { esp_log_level_set("*", 3); platform_heap_dump(); esp_log_level_set("*", 2); }
         Save::getInstance()->load(0);
         LOG("[kys] after Save::load(0): free={} largest={}\n", kys_heap_free(), kys_heap_largest());
         std::string name;
@@ -141,6 +142,7 @@ void TitleScene::dealEvent(EngineEvent& e)
         input->setActionButtons(true);
         input->setText(Save::getInstance()->getRole(0)->Name);
         input->run();
+        LOG("[kys] after InputBox: free={} largest={}\n", kys_heap_free(), kys_heap_largest());
         if (input->getResult() >= 0)
         {
             name = input->getText();
@@ -151,14 +153,18 @@ void TitleScene::dealEvent(EngineEvent& e)
             auto random_role = std::make_shared<RandomRole>();
             random_role->setRole(Save::getInstance()->getRole(0));
             random_role->setRoleName(name);
-            if (random_role->runAtPosition(300, 0) == 0)
+            int rr = random_role->runAtPosition(300, 0);
+            LOG("[kys] after RandomRole: {} free={} largest={}\n", rr, kys_heap_free(), kys_heap_largest());
+            if (rr == 0)
             {
                 MainScene::getInstance()->setManPosition(Save::getInstance()->MainMapX, Save::getInstance()->MainMapY);
                 MainScene::getInstance()->setTowards(1);
                 int s = GameUtil::getInstance()->getInt("constant", "begin_scene", 70);
                 int x = GameUtil::getInstance()->getInt("constant", "begin_sx", 19);
                 int y = GameUtil::getInstance()->getInt("constant", "begin_sy", 20);
+                LOG("[kys] before MainScene: free={} largest={}\n", kys_heap_free(), kys_heap_largest());
                 MainScene::getInstance()->forceEnterSubScene(s, x, y, GameUtil::getInstance()->getInt("constant", "begin_event", -1));
+                LOG("[kys] after enterSubScene: free={} largest={}\n", kys_heap_free(), kys_heap_largest());
                 MainScene::getInstance()->run();
             }
         }

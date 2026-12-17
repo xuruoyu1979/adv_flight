@@ -326,6 +326,7 @@ struct glz::meta<Shop>
 // ===== NewSave class =====
 // adv_kys: SQLite/glaze 已被二进制存档读写替换（见 Save.cpp）。
 #include <cstdio>
+#include "kys_heap.h"
 #include <vector>
 
 class NewSave
@@ -392,8 +393,8 @@ public:
     static const std::vector<FieldInfo>& getFieldInfo(const std::string& name);
 
     // ---- 二进制存档读写（替代 SQLite） ----
-    template <class T>
-    static void writeRecords(std::FILE* f, const std::vector<T>& data)
+    template <class T, template<class> class C>
+    static void writeRecords(std::FILE* f, const C<T>& data)
     {
         auto fi = generateFieldInfo<T>();
         uint32_t n = (uint32_t)data.size();
@@ -404,7 +405,8 @@ public:
             {
                 if (info.type == 0)
                 {
-                    int v = (info.length == 2) ? (int)*(const int16_t*)((const char*)&d + info.offset)
+                    int v = (info.length == 1) ? (int)*(const int8_t*)((const char*)&d + info.offset)
+                          : (info.length == 2) ? (int)*(const int16_t*)((const char*)&d + info.offset)
                                                : *(const int*)((const char*)&d + info.offset);
                     std::fwrite(&v, 4, 1, f);
                 }
@@ -419,14 +421,16 @@ public:
         }
     }
 
-    template <class T>
-    static bool readRecords(std::FILE* f, std::vector<T>& data)
+    template <class T, template<class> class C>
+    static bool readRecords(std::FILE* f, C<T>& data)
     {
         auto fi = generateFieldInfo<T>();
         uint32_t n = 0;
         if (std::fread(&n, 4, 1, f) != 1) { return false; }
         if (n > 20000) { return false; }
-        if (data.size() < n) { data.reserve(n); }
+        if (data.size() < n) {
+            if constexpr (requires { data.reserve(n); }) { LOG("[kys] readRecords n={} size={} need={} free={} largest={}\n", (unsigned)n, (unsigned)sizeof(T), (unsigned)(n*sizeof(T)), (unsigned)kys_heap_free(), (unsigned)kys_heap_largest()); data.reserve(n); }
+        }
         for (uint32_t i = 0; i < n; i++)
         {
             if (i >= (uint32_t)data.size()) { data.emplace_back(); }
@@ -437,7 +441,8 @@ public:
                 {
                     int v = 0;
                     if (std::fread(&v, 4, 1, f) != 1) { return false; }
-                    if (info.length == 2) { *(int16_t*)((char*)&d + info.offset) = (int16_t)v; }
+                    if (info.length == 1) { *(int8_t*)((char*)&d + info.offset) = (int8_t)v; }
+                    else if (info.length == 2) { *(int16_t*)((char*)&d + info.offset) = (int16_t)v; }
                     else { *(int*)((char*)&d + info.offset) = v; }
                 }
                 else

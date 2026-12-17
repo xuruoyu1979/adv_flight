@@ -84,7 +84,16 @@ int ScriptCifa::runScript(const std::string& filename)
 int ScriptCifa::runScriptString(const std::string& content)
 {
     cifa_.set_output_error(true);
-    cifa_.register_vector("x", std::vector<int>(0x10000));
+    // adv_kys: the original code registered a 65536-entry int vector "x" as a
+    // vector<Object> on every script run (several hundred KB). No script in
+    // the 4in1 data uses x[]; keep a tiny one for compatibility.
+    static bool x_registered = false;
+    if (!x_registered)
+    {
+        static const std::vector<int> kX(64, 0);
+        cifa_.register_vector("x", kX);
+        x_registered = true;
+    }
     cifa_.run_script(content);
     if (cifa_.has_error() || cifa_.has_runtime_error())
     {

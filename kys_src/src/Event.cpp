@@ -681,7 +681,7 @@ bool Event::inTeam(int role_id)
 
 void Event::setSubMapLayerData(int submap_id, int layer, int x, int y, int v)
 {
-    getSubMapRecordFromID(submap_id)->LayerData(layer, x, y) = v;
+    getSubMapRecordFromID(submap_id)->setLayerValue(layer, x, y, (MAP_INT)v);
 }
 
 bool Event::haveItemBool(int item_id)
@@ -956,7 +956,7 @@ void Event::changeSubMapPic(int submap_id, int layer, int old_pic, int new_pic)
             {
                 if (s->LayerData(layer, i1, i2) == old_pic)
                 {
-                    s->LayerData(layer, i1, i2) = new_pic;
+                    s->setLayerValue(layer, i1, i2, (MAP_INT)new_pic);
                 }
             }
         }
@@ -1568,7 +1568,7 @@ void Event::instruct_50e(int code, int e1, int e2, int e3, int e4, int e5, int e
         e4 = e_GetValue(2, e1, e4);
         e5 = e_GetValue(3, e1, e5);
         e6 = e_GetValue(4, e1, e6);
-        save->getSubMapInfo(e2)->LayerData(e3, e4, e5) = e6;
+        save->getSubMapInfo(e2)->setLayerValue(e3, e4, e5, (MAP_INT)e6);
         break;
     case 24:
         e2 = e_GetValue(0, e1, e2);

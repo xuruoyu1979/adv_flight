@@ -472,8 +472,11 @@ void SubScene::onEntrance()
 
     //一大块地面的纹理，预先拼好地面，可以减少绘制的次数
     //暂时不使用这种方法，地面的动态效果会消失
-    Engine::getInstance()->createRenderedTexture("searth", COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
-    reDrawEarthTexture();
+    // adv_kys: the pre-rendered whole-subscene ground texture ("searth") is
+    // 432x216 pixels (~186 KB) - far too big for the PSRAM-less ESP32-S3;
+    // skip it and draw the individual smap tiles instead (see draw()).
+    // Engine::getInstance()->createRenderedTexture("searth", COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
+    // reDrawEarthTexture();
     //Engine::getInstance()->saveTexture(earth_texture, std::format("{}.bmp", submap_id_).c_str());
     //Fade::fadeIn(8);
     auto scene_name = std::make_shared<TextBox>();
@@ -676,7 +679,7 @@ void SubScene::fillEarth()
         {
             if (submap_info_->Earth(i1, i2) <= 0)
             {
-                submap_info_->Earth(i1, i2) = 70;
+                submap_info_->setEarth(i1, i2, 70);
             }
         }
     }

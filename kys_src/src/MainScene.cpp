@@ -23,30 +23,12 @@ MainScene::MainScene()
 
     if (!data_readed_)
     {
-        MapSquareInt earth_layer1(COORD_COUNT), surface_layer1(COORD_COUNT), building_layer1(COORD_COUNT);
-
-        earth_layer_.resize(COORD_COUNT);
-        surface_layer_.resize(COORD_COUNT);
-        building_layer_.resize(COORD_COUNT);
-        build_x_layer_.resize(COORD_COUNT);
-        build_y_layer_.resize(COORD_COUNT);
-
-        int length = COORD_COUNT * COORD_COUNT * sizeof(MAP_INT);
-
-        GrpIdxFile::readFile(GameUtil::PATH() + "resource/earth.002", &earth_layer1.data(0), length);
-        GrpIdxFile::readFile(GameUtil::PATH() + "resource/surface.002", &surface_layer1.data(0), length);
-        GrpIdxFile::readFile(GameUtil::PATH() + "resource/building.002", &building_layer1.data(0), length);
-        GrpIdxFile::readFile(GameUtil::PATH() + "resource/buildx.002", &build_x_layer_.data(0), length);
-        GrpIdxFile::readFile(GameUtil::PATH() + "resource/buildy.002", &build_y_layer_.data(0), length);
-
-        divide2(earth_layer1, earth_layer_);
-        divide2(surface_layer1, surface_layer_);
-        divide2(building_layer1, building_layer_);
+        mapdata_.open(GameUtil::PATH() + "resource/");
     }
     data_readed_ = true;
 
     cloud_group_ = std::make_shared<CloudGroup>();
-    cloud_group_->init(100, COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
+    cloud_group_->init(20, COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
     addChild(cloud_group_);
     //getEntrance();
     addChild(Weather::getInstance());
@@ -70,36 +52,11 @@ std::shared_ptr<MainScene> MainScene::getInstance()
     return ms;
 }
 
-void MainScene::divide2(MapSquareInt& m1, MapSquare<Object>& m)
+TextureWarpper* MainScene::mmapTex(int layer, int x, int y)
 {
-    for (int i = 0; i < m1.squareSize(); i++)
-    {
-        m1.data(i) /= 2;
-        if (m1.data(i) > 0)
-        {
-            m.data(i).tex_ = TextureManager::getInstance()->getTexture("mmap", m1.data(i));
-            auto pic = m1.data(i);
-            auto& a = m.data(i);
-            if (pic == 419 || pic >= 306 && pic <= 335)
-            {
-                a.material_ = ObjectMaterial::Water;
-                a.can_walk_ = 0;
-            }
-            else if (pic >= 179 && pic <= 181 || pic >= 253 && pic <= 335 || pic >= 508 && pic <= 511)
-            {
-                a.material_ = ObjectMaterial::Water;
-                a.can_walk_ = 1;
-            }
-            else if (pic >= 1008 && pic <= 1164 || pic >= 1214 && pic <= 1238)
-            {
-                a.material_ = ObjectMaterial::Wood;
-            }
-        }
-        else
-        {
-            m.data(i).tex_ = nullptr;
-        }
-    }
+    int p = mapdata_.pic(layer, x, y);
+    if (p <= 0) return nullptr;
+    return TextureManager::getInstance()->getTexture("mmap", p);
 }
 
 void MainScene::draw()
@@ -116,7 +73,7 @@ void MainScene::draw()
 
     //Timer t1;
     //std::map<int, DrawInfo> map;
-    static std::vector<DrawInfo> building_vec(10000);
+    static std::vector<DrawInfo> building_vec(1500);
     int building_count = 0;
     //TextureManager::getInstance()->renderTexture("mmap", 0, 0, 0);
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, -1, -1);
@@ -174,27 +131,27 @@ void MainScene::draw()
                 if (TextureManager::getInstance()->getTextureGroup("mmap-earth")->getTextureCount() == 0)
                 {
                     //调试模式下不画出地面，图的数量太多占用CPU很大--取消
-                    if (earth_layer_.data(ix, iy).getTexture())
+                    if (auto* et = mmapTex(0, ix, iy))
                     {
-                        TextureManager::getInstance()->renderTexture(earth_layer_.data(ix, iy).getTexture(), p.x, p.y, { ambient_color });
+                        TextureManager::getInstance()->renderTexture(et, p.x, p.y, { ambient_color });
                     }
-                    if (surface_layer_.data(ix, iy).getTexture())
+                    if (auto* st = mmapTex(1, ix, iy))
                     {
-                        TextureManager::getInstance()->renderTexture(surface_layer_.data(ix, iy).getTexture(), p.x, p.y, { ambient_color });
+                        TextureManager::getInstance()->renderTexture(st, p.x, p.y, { ambient_color });
                     }
                 }
-                if (building_layer_.data(ix, iy).getTexture())
+                if (auto* btex = mmapTex(2, ix, iy))
                 {
                     //根据图片的宽度计算图的中点, 为避免出现小数, 实际是中点坐标的2倍
                     //次要排序依据是y坐标
                     //直接设置z轴
-                    auto tex = building_layer_.data(ix, iy).getTexture();
+                    auto tex = btex;
                     auto w = tex->w;
                     auto h = tex->h;
                     auto dy = tex->dy;
                     int c = ((ix + iy) - (w + TILE_W * 2 - 1) / (TILE_W * 2) - (dy - h + 1) / (TILE_H / 2)) * 1024 + ix;
                     //map[2 * c + 1] = { 2*c+1, t, p };
-                    building_vec[building_count++] = { 2 * c + 1, tex, p };
+                    if (building_count < (int)building_vec.size()) { building_vec[building_count++] = { 2 * c + 1, tex, p }; }
                 }
                 if (ix == man_x_ && iy == man_y_)
                 {
@@ -216,7 +173,7 @@ void MainScene::draw()
                     auto man_p = getPositionOnRender(ix, iy, man_x_, man_y_);
                     man_p.x += x_;
                     man_p.y += y_;
-                    building_vec[building_count++] = { c, TextureManager::getInstance()->getTexture("mmap", man_pic_), man_p };
+                    if (building_count < (int)building_vec.size()) { building_vec[building_count++] = { c, TextureManager::getInstance()->getTexture("mmap", man_pic_), man_p }; }
                 }
             }
         }
@@ -284,12 +241,16 @@ void MainScene::updateFrame()
     {
         stopWalking();
         setVisible(true);
+        mapdata_.close();   // adv_kys: free the main-map cache while inside a sub scene
+        {
         auto sub_map = std::make_shared<SubScene>(force_submap_);
         sub_map->setManViewPosition(force_submap_x_, force_submap_y_);
         sub_map->setTowards(towards_);
         sub_map->setForceBeginEvent(force_event_);
         sub_map->run();
         towards_ = sub_map->towards_;
+        }
+        mapdata_.open(GameUtil::PATH() + "resource/");
         //Fade::fadeIn(8);
         force_submap_ = -1;
         force_event_ = -1;
@@ -393,14 +354,14 @@ void MainScene::dealEvent(EngineEvent& e)
         //如果是建筑，在此建筑的附近试图查找入口
         if (isBuilding(p.x, p.y))
         {
-            int buiding_x = build_x_layer_.data(p.x, p.y);
-            int buiding_y = build_y_layer_.data(p.x, p.y);
+            int buiding_x = mapdata_.bx(p.x, p.y);
+            int buiding_y = mapdata_.by(p.x, p.y);
             bool found_entrance = false;
             for (int ix = buiding_x + 1; ix > buiding_x - 9; ix--)
             {
                 for (int iy = buiding_y + 1; iy > buiding_y - 9; iy--)
                 {
-                    if (build_x_layer_.data(ix, iy) == buiding_x && build_y_layer_.data(ix, iy) == buiding_y && checkEntrance(ix, iy, true))
+                    if (mapdata_.bx(ix, iy) == buiding_x && mapdata_.by(ix, iy) == buiding_y && checkEntrance(ix, iy, true))
                     {
                         p.x = ix;
                         p.y = iy;    //p的值变化了
@@ -512,12 +473,14 @@ bool MainScene::isBuilding(int x, int y)
     {
         return false;
     }
-    return (building_layer_.data(build_x_layer_.data(x, y), build_y_layer_.data(x, y)).getTexture() != nullptr);
+    int bx = mapdata_.bx(x, y), by = mapdata_.by(x, y);
+    return mapdata_.pic(MainMapData::BUILDING, bx, by) > 0;
 }
 
 int MainScene::isWater(int x, int y)
 {
-    return earth_layer_.data(x, y).material_ == ObjectMaterial::Water;
+    int p = mapdata_.pic(MainMapData::EARTH, x, y);
+    return (p == 419) || (p >= 306 && p <= 335) || (p >= 179 && p <= 181) || (p >= 253 && p <= 335) || (p >= 508 && p <= 511);
 }
 
 bool MainScene::isOutScreen(int x, int y)
@@ -572,10 +535,14 @@ bool MainScene::checkEntrance(int x, int y, bool only_check /*= false*/)
                 UISave::autoSave();
                 //这里看起来要主动多画一帧，待修
                 drawAndPresent();
+                mapdata_.close();
+                {
                 auto sub_map = std::make_shared<SubScene>(i);
                 sub_map->setManViewPosition(s->EntranceX, s->EntranceY);
                 sub_map->run();
                 towards_ = sub_map->towards_;
+                }
+                mapdata_.open(GameUtil::PATH() + "resource/");
                 //Fade::fadeIn(8);
                 return true;
             }

@@ -128,21 +128,21 @@ void BattleSceneAct::drawClassicPresentation()
                 info.color = { 255, 255, 255, 255 };
             }
         }
-        info.p = r->Pos;
-        if (result_ == -1 && r->Shake)
+        info.p = r->PosRef();
+        if (result_ == -1 && r->ShakeRef())
         {
             info.p.x += -2.5 + rand_.rand() * 5;
         }
-        r->FaceTowards = realTowardsToFaceTowards(r->RealTowards);
-        info.num = calRolePic(r, r->ActType, r->ActFrame);
-        if (r->Dead)
+        r->FaceTowardsRef() = realTowardsToFaceTowards(r->RealTowardsRef());
+        info.num = calRolePic(r, r->ActTypeRef(), r->ActFrameRef());
+        if (r->DeadRef())
         {
-            info.rot = r->FaceTowards >= 2 ? 90 : 270;
+            info.rot = r->FaceTowardsRef() >= 2 ? 90 : 270;
             info.draw_turn = 0;
         }
-        if (r->Attention)
+        if (r->AttentionRef())
         {
-            info.alpha = 255 - r->Attention * 4;
+            info.alpha = 255 - r->AttentionRef() * 4;
         }
         info.shadow = 1;
         adjustClassicRoleDrawInfo(r, info);
@@ -154,7 +154,7 @@ void BattleSceneAct::drawClassicPresentation()
         ClassicDrawInfo info;
         info.path = ae.Path;
         info.num = ae.TotalEffectFrame > 0 ? ae.Frame % ae.TotalEffectFrame : 0;
-        info.p = ae.FollowRole ? ae.FollowRole->Pos : ae.Pos;
+        info.p = ae.FollowRole ? ae.FollowRole->PosRef() : ae.Pos;
         info.color = { 255, 255, 255, 255 };
         info.alpha = 192;
         info.is_effect = true;
@@ -233,7 +233,7 @@ void BattleSceneAct::drawClassicPresentation()
 
     for (auto r : battle_roles_)
     {
-        renderExtraRoleInfo(r, r->Pos.x, r->Pos.y / 2);
+        renderExtraRoleInfo(r, r->PosRef().x, r->PosRef().y / 2);
     }
 
     Color c = { 255, 255, 255, 255 };
@@ -401,7 +401,7 @@ void BattleSceneAct::handleActionBattleShortcuts(const EngineEvent& e)
         {
             for (auto r : friends_)
             {
-                r->ExpGot = 0;
+                r->ExpGotRef() = 0;
             }
             exitWithResult(1);
         }
@@ -427,9 +427,9 @@ Role* BattleSceneAct::findNearestEnemy(int team, Pointf p)
     double nearest_distance = std::numeric_limits<double>::max();
     for (auto role : battle_roles_)
     {
-        if (role && role->Team != team && role->Dead == 0)
+        if (role && role->Team != team && role->DeadRef() == 0)
         {
-            double distance = EuclidDis(role->Pos, p);
+            double distance = EuclidDis(role->PosRef(), p);
             if (distance < nearest_distance)
             {
                 nearest = role;
@@ -512,22 +512,22 @@ void BattleSceneAct::drawPaperPresentation()
             {
                 camera_focus_ = { x1, y1, 0 };
             }
-            Role* locked_role = role_ && camera_locked_ ? findNearestEnemy(role_->Team, role_->Pos) : nullptr;
+            Role* locked_role = role_ && camera_locked_ ? findNearestEnemy(role_->Team, role_->PosRef()) : nullptr;
             if (locked_role)
             {
-                camera_focus_ = { locked_role->Pos.x, locked_role->Pos.y, 0 };
+                camera_focus_ = { locked_role->PosRef().x, locked_role->PosRef().y, 0 };
             }
             else if (role_)
             {
-                camera_focus_ = { role_->Pos.x, role_->Pos.y, 0 };
+                camera_focus_ = { role_->PosRef().x, role_->PosRef().y, 0 };
             }
             Pointf camera_dir;
             if (camera_locked_)
             {
-                camera_dir = Pointf{ role_->Pos.x - camera_focus_.x, role_->Pos.y - camera_focus_.y, 0 };
+                camera_dir = Pointf{ role_->PosRef().x - camera_focus_.x, role_->PosRef().y - camera_focus_.y, 0 };
                 if (camera_dir.norm() == 0)
                 {
-                    camera_dir = role_->RealTowards;
+                    camera_dir = role_->RealTowardsRef();
                     camera_dir.z = 0;
                     if (camera_dir.norm() == 0)
                     {
@@ -537,7 +537,7 @@ void BattleSceneAct::drawPaperPresentation()
                 camera_dir.normTo(PAPER_CAMERA_DEFAULT_DISTANCE);
                 camera_distance_ = PAPER_CAMERA_DEFAULT_DISTANCE;
                 camera_angle_ = std::atan2(camera_dir.y, camera_dir.x);
-                camera_pos_ = { role_->Pos.x + camera_dir.x, role_->Pos.y + camera_dir.y, camera_height_ };
+                camera_pos_ = { role_->PosRef().x + camera_dir.x, role_->PosRef().y + camera_dir.y, camera_height_ };
             }
             else
             {
@@ -604,24 +604,24 @@ void BattleSceneAct::drawPaperPresentation()
                     continue;
                 }
                 PaperSprite sprite;
-                if (r->RealTowards.norm() > 0.001)
+                if (r->RealTowardsRef().norm() > 0.001)
                 {
-                    r->FaceTowards = realTowardsToCameraFaceTowards(r->RealTowards, view_dir, paper_right, r->FaceTowards);
+                    r->FaceTowardsRef() = realTowardsToCameraFaceTowards(r->RealTowardsRef(), view_dir, paper_right, r->FaceTowardsRef());
                 }
-                sprite.tex = TextureManager::getInstance()->getTexture(std::format("fight/fight{:03}", r->HeadID), calRolePic(r, r->ActType, r->ActFrame));
-                sprite.anchor = to_paper_anchor(r->Pos);
-                sprite.alpha = r->Attention ? 255 - r->Attention * 4 : 255;
-                sprite.turn = r->Dead ? 0 : 1;
-                if (r->Dead || r->HP <= 0)
+                sprite.tex = TextureManager::getInstance()->getTexture(std::format("fight/fight{:03}", r->HeadID), calRolePic(r, r->ActTypeRef(), r->ActFrameRef()));
+                sprite.anchor = to_paper_anchor(r->PosRef());
+                sprite.alpha = r->AttentionRef() ? 255 - r->AttentionRef() * 4 : 255;
+                sprite.turn = r->DeadRef() ? 0 : 1;
+                if (r->DeadRef() || r->HP <= 0)
                 {
-                    sprite.rotation = r->FaceTowards >= 2 ? 90 : 270;
+                    sprite.rotation = r->FaceTowardsRef() >= 2 ? 90 : 270;
                     sprite.turn = 0;
                 }
                 if (battle_cursor_->isRunning() && !acting_role_->isAuto())
                 {
                     sprite.color = inEffect(acting_role_, r) ? Color{ 255, 255, 255, 255 } : Color{ 128, 128, 128, 255 };
                 }
-                if (result_ == -1 && r->Shake)
+                if (result_ == -1 && r->ShakeRef())
                 {
                     sprite.anchor.x += -2.5 + rand_.rand() * 5;
                 }
@@ -634,7 +634,7 @@ void BattleSceneAct::drawPaperPresentation()
                 PaperSprite sprite;
                 int frame = ae.TotalEffectFrame > 0 ? ae.Frame % ae.TotalEffectFrame : 0;
                 sprite.tex = TextureManager::getInstance()->getTexture(ae.Path, frame);
-                sprite.anchor = to_paper_anchor(ae.FollowRole ? ae.FollowRole->Pos : ae.Pos);
+                sprite.anchor = to_paper_anchor(ae.FollowRole ? ae.FollowRole->PosRef() : ae.Pos);
                 float fade_duration = std::max(1.0f, ae.TotalFrame * 1.25f);
                 float alpha = 255.0f * (fade_duration - ae.Frame) / fade_duration;
                 sprite.alpha = uint8_t(std::clamp(alpha, 0.0f, 255.0f));
@@ -646,9 +646,9 @@ void BattleSceneAct::drawPaperPresentation()
             PaperFrame paper_frame;
             paper_frame.camera = &camera_;
             paper_frame.sprites = std::move(sprites);
-            if (locked_role && locked_role->Dead == 0 && locked_role->HP > 0)
+            if (locked_role && locked_role->DeadRef() == 0 && locked_role->HP > 0)
             {
-                paper_frame.locked_position = &locked_role->Pos;
+                paper_frame.locked_position = &locked_role->PosRef();
             }
             paper_frame.role_info_anchors.reserve(battle_roles_.size());
             for (auto r : battle_roles_)
@@ -657,7 +657,7 @@ void BattleSceneAct::drawPaperPresentation()
                 {
                     continue;
                 }
-                paper_frame.role_info_anchors.push_back({ r, r->Pos });
+                paper_frame.role_info_anchors.push_back({ r, r->PosRef() });
             }
             paper_frame.text_effects.reserve(text_effects_.size());
             for (const auto& te : text_effects_)
@@ -741,7 +741,7 @@ void BattleSceneAct::drawPaperPresentation()
 
         for (auto r : battle_roles_)
         {
-            //if (r->Dead) { continue; }
+            //if (r->DeadRef()) { continue; }
             DrawInfo info;
             info.path = std::format("fight/fight{:03}", r->HeadID);
             info.color = { 255, 255, 255, 255 };
@@ -755,25 +755,25 @@ void BattleSceneAct::drawPaperPresentation()
                     info.color = { 255, 255, 255, 255 };
                 }
             }
-            info.p = r->Pos;
-            if (result_ == -1 && r->Shake)
+            info.p = r->PosRef();
+            if (result_ == -1 && r->ShakeRef())
             {
                 info.p.x += -2.5 + rand_.rand() * 5;
             }
-            r->FaceTowards = realTowardsToFaceTowards(r->RealTowards);
-            info.num = calRolePic(r, r->ActType, r->ActFrame);
-            //if (r->HurtFrame)
+            r->FaceTowardsRef() = realTowardsToFaceTowards(r->RealTowardsRef());
+            info.num = calRolePic(r, r->ActTypeRef(), r->ActFrameRef());
+            //if (r->HurtFrameRef())
             //{
-            //    if (r->HurtFrame % 2 == 1)
+            //    if (r->HurtFrameRef() % 2 == 1)
             //    {
             //        info.white = 128;
             //    }
             //}
-            if (r->Dead)
+            if (r->DeadRef())
             {
-                //if (r->Frozen == 0)
+                //if (r->FrozenRef() == 0)
                 {
-                    if (r->FaceTowards >= 2)
+                    if (r->FaceTowardsRef() >= 2)
                     {
                         info.rot = 90;
                     }
@@ -784,16 +784,16 @@ void BattleSceneAct::drawPaperPresentation()
                 }
                 info.draw_turn = 0;
             }
-            if (r->Attention)
+            if (r->AttentionRef())
             {
-                info.alpha = 255 - r->Attention * 4;
+                info.alpha = 255 - r->AttentionRef() * 4;
             }
             info.shadow = 1;
 
-            if (r->Breathless && r->HP > 0)
+            if (r->BreathlessRef() && r->HP > 0)
             {
                 info.breathless = 1;
-                info.rot2 = r->CoolDown;
+                info.rot2 = r->CoolDownRef();
             }
             //TextureManager::getInstance()->renderTexture(path, pic, r->X1, r->Y1, color, alpha);
             draw_infos.emplace_back(std::move(info));
@@ -819,7 +819,7 @@ void BattleSceneAct::drawPaperPresentation()
                 info.alpha = 192;
                 if (ae.FollowRole)
                 {
-                    info.p = ae.FollowRole->Pos;
+                    info.p = ae.FollowRole->PosRef();
                 }
                 info.shadow = 1;
                 if (ae.Attacker && ae.Attacker->Team == 0)
@@ -912,7 +912,7 @@ void BattleSceneAct::drawPaperPresentation()
                 v.push_back({ d.p.x, d.p.y, 0 });
                 if (role_)
                 {
-                    //camera_.pos = { role_->Pos.x + cos(camera_angle_) * 2000, role_->Pos.y + sin(camera_angle_) * 2000, 1500.0f };
+                    //camera_.pos = { role_->PosRef().x + cos(camera_angle_) * 2000, role_->PosRef().y + sin(camera_angle_) * 2000, 1500.0f };
                     auto v2 = camera_.getProj(v);
 
                     std::vector<FPoint> vf;
@@ -936,7 +936,7 @@ void BattleSceneAct::drawPaperPresentation()
 
         for (auto r : battle_roles_)
         {
-            renderExtraRoleInfo(r, r->Pos.x, r->Pos.y / 2);
+            renderExtraRoleInfo(r, r->PosRef().x, r->PosRef().y / 2);
         }
 
         Color c = { 255, 255, 255, 255 };

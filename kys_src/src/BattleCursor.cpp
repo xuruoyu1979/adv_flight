@@ -143,40 +143,40 @@ void BattleCursor::onEntrance()
     int w, h;
     Engine::getInstance()->getWindowSize(w, h);
     head_selected_->setPosition(w - 400, h - 150);
-    battle_scene_->towards_ = role_->FaceTowards;
+    battle_scene_->towards_ = role_->FaceTowardsRef();
     if (mode_ == Action)
     {
         battle_scene_->calEffectLayer(role_, battle_scene_->selectX(), battle_scene_->selectY(), magic_, level_index_);
     }
 
-    if (role_->isAuto() || role_->Networked)
+    if (role_->isAuto() || role_->NetworkedRef())
     {
         int x = -1, y = -1;
 
         if (mode_ == Move)
         {
-            if (role_->Networked)
+            if (role_->NetworkedRef())
             {
-                x = role_->Network_MoveX;
-                y = role_->Network_MoveY;
+                x = role_->Network_MoveXRef();
+                y = role_->Network_MoveYRef();
             }
             else
             {
-                x = role_->AI_MoveX;
-                y = role_->AI_MoveY;
+                x = role_->AI_MoveXRef();
+                y = role_->AI_MoveYRef();
             }
         }
         else if (mode_ == Action)
         {
-            if (role_->Networked)
+            if (role_->NetworkedRef())
             {
-                x = role_->Network_ActionX;
-                y = role_->Network_ActionY;
+                x = role_->Network_ActionXRef();
+                y = role_->Network_ActionYRef();
             }
             else
             {
-                x = role_->AI_ActionX;
-                y = role_->AI_ActionY;
+                x = role_->AI_ActionXRef();
+                y = role_->AI_ActionYRef();
             }
         }
 

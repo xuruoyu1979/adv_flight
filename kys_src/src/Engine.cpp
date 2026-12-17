@@ -1,4 +1,5 @@
 ﻿#include "Engine.h"
+extern "C" { uint32_t kys_heap_free(void); uint32_t kys_heap_largest(void); }
 
 #include "GameEventQueue.h"
 #include "GameUtil.h"
@@ -277,7 +278,9 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
 #endif
 
     // adv_kys: allocate the big main texture first (while the heap is one block)
+    { LOG("[kys] Engine::init before maintex: free={} largest={}\n", kys_heap_free(), kys_heap_largest()); }
     createMainTexture(SDL_PixelFormat(0), TEXTUREACCESS_TARGET, ui_w_, ui_h_);
+    { LOG("[kys] Engine::init after maintex: free={} largest={}\n", kys_heap_free(), kys_heap_largest()); }
     square_ = createRectTexture(100, 100, 0);
 
     std::print("maximum width and height are: {}, {}\n", max_x_, max_y_);
@@ -398,18 +401,15 @@ void Engine::resizeMainTexture(int w, int h) const
 //创建一个专用于画场景的，后期放大
 void Engine::createAssistTexture(const std::string& name, int w, int h)
 {
-    //tex_ = createYUVTexture(w, h);
-
     auto& tex = tex_map_[name];
     if (tex)
     {
         SDL_DestroyTexture(tex);
+        tex = nullptr;
     }
-    int64_t pixfmt = 0;
-    SDL_GetNumberProperty(SDL_GetTextureProperties(tex_), SDL_PROP_TEXTURE_FORMAT_NUMBER, pixfmt);
-    tex = createTexture((SDL_PixelFormat)pixfmt, TEXTUREACCESS_TARGET, w, h);
-    //tex_ = createRenderedTexture(768, 480);
-    //SDL_SetTextureBlendMode(tex2_, SDL_BLENDMODE_BLEND);
+    // adv_kys: create assist textures lazily (on first use) to save RAM while
+    // the title screen is up.
+    pending_assist_[name] = { w, h };
 }
 
 bool Engine::resizeRenderTexturesToWindow()
@@ -446,7 +446,9 @@ bool Engine::resizeRenderTexturesToWindow()
     {
         ui_w_ = newUiW;
         ui_h_ = newUiH;
-        createMainTexture(SDL_PixelFormat(0), TEXTUREACCESS_TARGET, ui_w_, ui_h_);
+        { LOG("[kys] Engine::init before maintex: free={} largest={}\n", kys_heap_free(), kys_heap_largest()); }
+    createMainTexture(SDL_PixelFormat(0), TEXTUREACCESS_TARGET, ui_w_, ui_h_);
+    { LOG("[kys] Engine::init after maintex: free={} largest={}\n", kys_heap_free(), kys_heap_largest()); }
         resized = true;
     }
 
@@ -1068,7 +1070,7 @@ void Engine::createRenderedTexture(const std::string& name, int w, int h)
 void Engine::renderTextureToMain(const std::string& name)
 {
     setRenderTarget(tex_);
-    renderTexture(tex_map_[name], nullptr, nullptr);
+    renderTexture(ensureAssist(name), nullptr, nullptr);
     //setRenderTarget(tex_);
     //SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 0);
     //SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
