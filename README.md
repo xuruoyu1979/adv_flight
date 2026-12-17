@@ -28,32 +28,28 @@ ST7789 240x135, TCA8418 keyboard).
 - Boots on the real device: engine init completes, `TitleScene` loop runs
   (frame present to panel) with the game-data directory on SD.
 
+## 4in1 resources (on SD at /sdcard/kys/game/)
+
+`tools/prepare_game.py <4in1 game dir> <dst>` converts the author's 4-in-1 pack:
+- PNGs -> `KYSIMG2` (logical size + pre-scaled RGB565 (+alpha) planes at 0.1875x,
+  header 18 bytes); zip texture groups extracted to directories, `png_from_path=1`.
+- `font/chinese.ttf` -> `KYSBMF1` bitmap font (glyphs of all game text).
+- `save/0.zip` -> `save/0.db` (`KYSADV01` binary) + `allsin.grp`/`alldef.grp`.
+- `config/kysmod.ini`: `png_from_path=1`, `zip_save=0`, `battle_mode=1`.
+
+Status: the real title screen (title/154 art + 3 menu buttons) renders on the
+device; SD mount has a power-cycle retry.
+
 ## Known blockers
 
-1. **Game resources**: kys-cpp expects the author's shared "4in1" resource
-   pack (Baidu pan, not in the repo). The DOS original archive (`DOS原版.rar`)
-   has the 16-bit data; `tools/xia`, `tools/trans50`, `tools/abc` (host builds)
-   can convert it, but picture numbering (smap/sdx/smp global ids) differs
-   from what current kys-cpp screens expect (e.g. `title` ids 153/154, 126,
-   3/4/6 exist only in the 4in1 pack). A converted `game/` dir must be placed
-   at `/sdcard/kys/game/` (`config/kysmod.ini`, `resource/`, `font/chinese.ttf`
-   (bitmap font), `cc/`, `save/0.db` (KYSADV01) + `allsin.grp`/`alldef.grp`,
-   `script/event-cifa/`, `list/`).
-2. **RAM**: the unmodified engine keeps the whole save in RAM
-   (294 `Role` x 840 B = 247 KB; `SubMapInfo` 53 KB x 84 ≈ 4.5 MB; MainScene
-   480x480 layers ≈ 16 MB). On this PSRAM-less chip the save/map data must be
-   re-worked to load lazily from SD (compact structs + on-demand submap /
-   tile fetching) before gameplay can work. Static DRAM use was reduced from
-   >300 KB to 11 KB data + 102 KB bss (64.8 KB backbuffer), leaving ~227 KB
-   heap.
-3. Text readability: the UI is designed for 1280x720; on 240x135 logical
-   font sizes 20-30 become 4-6 px. Needs a font/UI scale redesign.
-4. Audio is stubbed (ES8311 driver from adv_worldfight can be re-used).
-
-## Build
-
-```bash
-. ~/esp/esp-idf-v5.4.1/export.sh
-python $IDF_PATH/tools/idf.py -B build -DIDF_TARGET=esp32s3 build
-# image: build/adv_kys.bin (2.2 MB) -> fits the flippe (ota_0) 0x170000 slot
-```
+1. **Save data RAM**: pressing Enter ("新的故事") runs `Save::load(0)`: 320 Roles
+   (536 B each after int16 shrinking) + 200 Items + 93 Magics = ~230 KB, plus a
+   53 KB submap data cache, on top of the 64.8 KB main texture + 16.3 KB scene
+   texture + title textures. Heap is ~295 KB after SD mount; `readRecords<Role>`
+   hits OOM (reserve was added). Needs: free title textures on leaving the menu,
+   shrink Role further (move `Show` out, int8 small fields) or a custom pool
+   allocator for Save vectors, LRU cap for smap tiles.
+2. **MainScene layers**: 5 x 480x480 int16 (460 KB each) loaded fully in
+   MainScene's constructor — must become SD-backed tile lookups.
+3. Fonts render at 0.1875x logical size (4-6 px) — UI text scale needs a boost.
+4. Audio is stubbed (reuse adv_worldfight's ES8311 driver).
