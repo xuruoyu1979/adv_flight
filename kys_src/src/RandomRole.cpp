@@ -68,6 +68,7 @@ void RandomRole::randomizeRole()
 void RandomRole::onPressedOK()
 {
     int action = action_menu_->getResult();
+    LOG("[kys] RandomRole::onPressedOK action={}\n", action);
     if (action < 0)
     {
         return;
@@ -77,8 +78,11 @@ void RandomRole::onPressedOK()
     action_menu_->setResult(-1);
     if (action == 0)
     {
+        printf("[kys] randomizeRole...\n");
         randomizeRole();
+        printf("[kys] randomizeRole done\n");
         action_menu_->onEntrance();
+        printf("[kys] action_menu onEntrance done\n");
     }
     else if (action == 1)
     {
@@ -92,6 +96,7 @@ void RandomRole::onPressedOK()
 
 void RandomRole::draw()
 {
+    static int dbg2 = 0; if (dbg2 < 4) { dbg2++; printf("[kys] RandomRole::draw\n"); }
     Engine::getInstance()->fillColor({ 0, 0, 0, 192 }, 0, 0, -1, -1);
     head_->setRole(role_);
     UIStatus::draw();

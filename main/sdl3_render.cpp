@@ -27,8 +27,8 @@ KyTexture* tex_create(int logical_w, int logical_h, bool is_target)
     t->h = logical_h;
     t->pw = std::max(1, (int)std::lround(logical_w * g_scale));
     t->ph = std::max(1, (int)std::lround(logical_h * g_scale));
-    t->rgb = (uint16_t*)kys_alloc((size_t)t->pw * t->ph * sizeof(uint16_t));
-    if (t->rgb) std::memset(t->rgb, 0, (size_t)t->pw * t->ph * sizeof(uint16_t));
+    t->rgb = (uint8_t*)kys_alloc((size_t)t->pw * t->ph);
+    if (t->rgb) std::memset(t->rgb, 0, (size_t)t->pw * t->ph);
     t->has_alpha = false;
     t->is_target = is_target;
     if (!t->rgb) {
@@ -156,7 +156,7 @@ SDL_Texture* SDL_CreateTextureFromSurface(SDL_Renderer* renderer, SDL_Surface* s
         t->w = s->w; t->h = s->h;
         t->pw = g_img_pw > 0 ? g_img_pw : (int)std::lround(s->w * g_scale);
         t->ph = g_img_ph > 0 ? g_img_ph : (int)std::lround(s->h * g_scale);
-        t->rgb = (uint16_t*)g_img2_rgb;
+        t->rgb = (uint8_t*)g_img2_rgb;
         t->a = (uint8_t*)g_img2_a;
         t->has_alpha = g_img2_has_a != 0;
         g_img2_rgb = nullptr; g_img2_a = nullptr; g_img2_has_a = 0; g_img_pw = g_img_ph = 0;

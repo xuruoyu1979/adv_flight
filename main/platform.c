@@ -180,7 +180,22 @@ void platform_init(void) {
 
 // --- temporary framebuffer dump (base64 over stdout) for remote inspection ---
 int g_fb_dump_req = 0;
-static void fb_dump(uint16_t* px, int w, int h)
+// RGB332 (8-bit indexed) -> RGB565 big-endian palette used by the panel path
+static uint16_t g_pal565[256];
+static bool g_pal565_ready = false;
+static void build_pal565(void)
+{
+    for (int i = 0; i < 256; i++)
+    {
+        uint32_t r = ((i >> 5) & 7) * 255 / 7;
+        uint32_t g = ((i >> 2) & 7) * 255 / 7;
+        uint32_t b = (i & 3) * 255 / 3;
+        uint16_t c = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
+        g_pal565[i] = (uint16_t)((c >> 8) | (c << 8));   // panel wants big-endian
+    }
+    g_pal565_ready = true;
+}
+static void fb_dump_rgb565(const uint16_t* px, int w, int h)
 {
     static const char b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     int n = w * h * 2;
@@ -203,24 +218,45 @@ static void fb_dump(uint16_t* px, int w, int h)
     puts("\nFBEND");
 }
 
-// Present a 240x135 framebuffer of RGB565 pixels to the panel (expanding 1px rows to 2px).
-void platform_present(uint16_t* color565, int w, int h) {
-    // No separate panel buffer: byte-swap the (little-endian) RGB565 backbuffer
-    // in place, DMA it straight to the LCD, wait for completion and swap back.
-    int n = w * h;
-    if (n > LCD_H_RES * LCD_V_RES) n = LCD_H_RES * LCD_V_RES;
-    for (int i = 0; i < n; i++) {
-        uint16_t v = color565[i];
-        color565[i] = (uint16_t)((v >> 8) | (v << 8));
+// Present a 240x135 indexed (RGB332) framebuffer to the panel: expand each
+// strip through the palette into a 4 KB DMA buffer and send it.
+#define PRESENT_STRIP_ROWS 8
+static uint16_t g_strip[LCD_H_RES * PRESENT_STRIP_ROWS];
+void platform_present(uint8_t* pixels, int w, int h) {
+    if (!g_pal565_ready) build_pal565();
+    if (w > LCD_H_RES) w = LCD_H_RES;
+    if (h > LCD_V_RES) h = LCD_V_RES;
+    for (int y0 = 0; y0 < h; y0 += PRESENT_STRIP_ROWS)
+    {
+        int rows = h - y0; if (rows > PRESENT_STRIP_ROWS) rows = PRESENT_STRIP_ROWS;
+        uint16_t* dst = g_strip;
+        for (int r = 0; r < rows; r++)
+        {
+            const uint8_t* src = pixels + (size_t)(y0 + r) * w;
+            for (int x = 0; x < w; x++) *dst++ = g_pal565[*src++];
+        }
+        xSemaphoreTake(flush_done, 0);
+        esp_lcd_panel_draw_bitmap(panel, 0, y0, w, y0 + rows, g_strip);
+        xSemaphoreTake(flush_done, pdMS_TO_TICKS(100));
     }
-    xSemaphoreTake(flush_done, 0);
-    esp_lcd_panel_draw_bitmap(panel, 0, 0, LCD_H_RES, LCD_V_RES, color565);
-    xSemaphoreTake(flush_done, pdMS_TO_TICKS(100));
-    for (int i = 0; i < n; i++) {
-        uint16_t v = color565[i];
-        color565[i] = (uint16_t)((v >> 8) | (v << 8));
+    if (g_fb_dump_req)
+    {
+        g_fb_dump_req = 0;
+        // dump as RGB565 RGB (little-endian) for the host tool
+        uint16_t* tmp = (uint16_t*)heap_caps_malloc(LCD_H_RES * LCD_V_RES * 2, MALLOC_CAP_8BIT);
+        if (tmp)
+        {
+            for (int i = 0; i < w * h; i++)
+            {
+                uint32_t r = ((pixels[i] >> 5) & 7) * 255 / 7;
+                uint32_t g = ((pixels[i] >> 2) & 7) * 255 / 7;
+                uint32_t b = (pixels[i] & 3) * 255 / 3;
+                tmp[i] = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
+            }
+            fb_dump_rgb565(tmp, w, h);
+            heap_caps_free(tmp);
+        }
     }
-    if (g_fb_dump_req) { g_fb_dump_req = 0; fb_dump(color565, w, h); }
 }
 
 uint32_t platform_free_heap(void) {

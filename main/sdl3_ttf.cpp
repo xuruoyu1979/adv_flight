@@ -60,6 +60,7 @@ TTF_Font* TTF_OpenFont(const char* file, float ptsize)
     if (!file) return nullptr;
     std::FILE* fp = g_ttf_file.get(file);
     if (!fp) { set_error("font open failed"); return nullptr; }
+    std::fseek(fp, 0, SEEK_SET);
     uint8_t hdr[32];
     if (std::fread(hdr, 1, 32, fp) != 32 || std::memcmp(hdr, BM_MAGIC, 8) != 0) {
         g_ttf_file.close();
@@ -194,4 +195,68 @@ SDL_Surface* TTF_RenderText_Blended(TTF_Font* font, const char* text, size_t len
         x += cw;
     }
     return s;
+}
+
+// ---------------------------------------------------------------------------
+// FONT10: 10x10 1bpp bitmap font (Fusion Pixel 10px), drawn directly into the
+// 8-bit indexed framebuffer (no glyph textures, no scaling).
+// ---------------------------------------------------------------------------
+struct Font10State
+{
+    std::FILE* fp = nullptr;
+    std::FILE* idxfp = nullptr;
+    uint32_t glyph_count = 0;
+    uint8_t ascent = 9, descent = 1;
+    struct Entry { uint32_t cp = 0; uint8_t adv = 0; uint8_t bm[13]; uint32_t age = 0; };
+    Entry cache[64];
+    uint32_t clock = 0;
+};
+static Font10State g_f10;
+static bool g_f10_tried = false;
+
+extern "C" bool kys_font10_open(const char* path)
+{
+    if (g_f10_tried) return g_f10.fp != nullptr;
+    g_f10_tried = true;
+    std::FILE* fp = std::fopen(path, "rb");
+    if (!fp) return false;
+    uint8_t hdr[32];
+    if (std::fread(hdr, 1, 32, fp) != 32 || std::memcmp(hdr, "FONT10\0\0", 8) != 0) { std::fclose(fp); return false; }
+    g_f10.glyph_count = rd32(hdr + 12);
+    g_f10.ascent = hdr[22];
+    g_f10.descent = hdr[23];
+    g_f10.fp = fp;
+    std::string ip = path;
+    if (ip.size() > 4 && ip.compare(ip.size() - 4, 4, ".bin") == 0) ip = ip.substr(0, ip.size() - 4);
+    ip += ".idx";
+    g_f10.idxfp = std::fopen(ip.c_str(), "rb");
+    return true;
+}
+
+extern "C" bool kys_font10_glyph(uint32_t cp, const uint8_t** bm, int* adv)
+{
+    if (!g_f10.fp || !g_f10.idxfp || cp > 0xFFFF) return false;
+    for (auto& e : g_f10.cache) if (e.cp == cp && e.cp != 0) { e.age = ++g_f10.clock; if (bm) *bm = e.bm; if (adv) *adv = e.adv; return true; }
+    uint8_t b[4];
+    std::fseek(g_f10.idxfp, (long)(cp * 4), SEEK_SET);
+    if (std::fread(b, 1, 4, g_f10.idxfp) != 4) return false;
+    uint32_t off = rd32(b);
+    if (!off) return false;
+    uint8_t rec[16];
+    std::fseek(g_f10.fp, (long)off, SEEK_SET);
+    if (std::fread(rec, 1, 16, g_f10.fp) != 16) return false;
+    // evict oldest or free slot
+    Font10State::Entry* slot = nullptr;
+    for (auto& e : g_f10.cache) if (e.cp == 0) { slot = &e; break; }
+    if (!slot) { slot = &g_f10.cache[0]; for (auto& e : g_f10.cache) if (e.age < slot->age) slot = &e; }
+    slot->cp = cp; slot->adv = rec[2]; std::memcpy(slot->bm, rec + 3, 13); slot->age = ++g_f10.clock;
+    if (bm) *bm = slot->bm; if (adv) *adv = slot->adv;
+    return true;
+}
+
+extern "C" int kys_font10_advance(uint32_t cp)
+{
+    const uint8_t* bm; int adv = 0;
+    if (kys_font10_glyph(cp, &bm, &adv)) return adv;
+    return cp < 0x80 ? 5 : 10;
 }

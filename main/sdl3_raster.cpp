@@ -9,8 +9,8 @@
 // Target pixel buffer accessor
 struct TargetView
 {
-    uint16_t* rgb;
-    uint8_t* a; // optional alpha plane (only targets have null)
+    uint8_t* rgb;   // RGB332
+    uint8_t* a;     // optional alpha plane (only targets have null)
     int w, h;
 };
 
@@ -21,7 +21,7 @@ static TargetView get_target(KyTexture* t)
     return { nullptr, nullptr, 0, 0 };
 }
 
-static inline void blend_pixel(uint16_t* dst, int r, int g, int b, int sa, uint32_t blend)
+static inline void blend_pixel(uint8_t* dst, int r, int g, int b, int sa, uint32_t blend)
 {
     if (sa <= 0) return;
     if (blend == SDL_BLENDMODE_NONE || sa >= 255) {
@@ -61,9 +61,9 @@ void blit_scaled(const TargetView& tv, KyTexture* src,
     for (int y = y0; y < y1; y++) {
         float v = v0 + (y - dy0 + 0.5f) * dvs;
         int sy = (int)v; if (sy < 0) sy = 0; if (sy >= sh) sy = sh - 1;
-        const uint16_t* srow = src->rgb + (size_t)sy * sw;
+        const uint8_t* srow = src->rgb + (size_t)sy * sw;
         const uint8_t* arow = sa ? src->a + (size_t)sy * sw : nullptr;
-        uint16_t* drow = tv.rgb + (size_t)y * tv.w;
+        uint8_t* drow = tv.rgb + (size_t)y * tv.w;
         for (int x = x0; x < x1; x++) {
             float u = u0 + (x - dx0 + 0.5f) * dus;
             int sxi = (int)u; if (sxi < 0) sxi = 0; if (sxi >= sw) sxi = sw - 1;
@@ -100,7 +100,7 @@ void raster_tri(const TargetView& tv, KyTexture* src,
     const bool has_a = src && src->has_alpha && src->a;
     for (int y = y0; y < y1; y++) {
         float py = y + 0.5f;
-        uint16_t* drow = tv.rgb + (size_t)y * tv.w;
+        uint8_t* drow = tv.rgb + (size_t)y * tv.w;
         for (int x = x0; x < x1; x++) {
             float px = x + 0.5f;
             float w0 = ((p[1][0] - px) * (p[2][1] - py) - (p[2][0] - px) * (p[1][1] - py)) * inv;
@@ -176,7 +176,7 @@ void renderer_fill_rect_color(float x, float y, float w, float h, int r, int g, 
     if (px0 < 0) px0 = 0; if (py0 < 0) py0 = 0;
     if (px1 > tv.w) px1 = tv.w; if (py1 > tv.h) py1 = tv.h;
     for (int yy = py0; yy < py1; yy++) {
-        uint16_t* row = tv.rgb + (size_t)yy * tv.w;
+        uint8_t* row = tv.rgb + (size_t)yy * tv.w;
         for (int xx = px0; xx < px1; xx++) blend_pixel(row + xx, r, g, b, a, blend);
     }
 }
@@ -208,4 +208,33 @@ void raster_tri_public(KyTexture* src, const float p[3][2], const float uv[3][2]
     TargetView tv = get_target(g_renderer.target);
     if (!tv.rgb) return;
     raster_tri(tv, src, p, uv, col, blend, tr, tg, tb, ta);
+}
+
+// FONT10 glyph blit directly into the current render target (8-bit indexed).
+extern "C" void kys_font10_blit(int px, int py, const uint8_t* bm, uint8_t color, uint8_t alpha)
+{
+    if (!bm) return;
+    TargetView tv = get_target(g_renderer.target);
+    if (!tv.rgb) return;
+    for (int gy = 0; gy < 10; gy++)
+    {
+        int y = py + gy;
+        if (y < 0 || y >= tv.h) continue;
+        for (int gx = 0; gx < 10; gx++)
+        {
+            int x = px + gx;
+            if (x < 0 || x >= tv.w) continue;
+            int bit = gy * 10 + gx;
+            if (!(bm[bit >> 3] & (0x80 >> (bit & 7)))) continue;
+            if (alpha >= 250) { tv.rgb[(size_t)y * tv.w + x] = color; }
+            else
+            {
+                int dr, dg, db; unpack565(tv.rgb[(size_t)y * tv.w + x], dr, dg, db);
+                int sr, sg, sb; unpack565(color, sr, sg, sb);
+                tv.rgb[(size_t)y * tv.w + x] = rgb565((sr * alpha + dr * (255 - alpha)) / 255,
+                                                      (sg * alpha + dg * (255 - alpha)) / 255,
+                                                      (sb * alpha + db * (255 - alpha)) / 255);
+            }
+        }
+    }
 }

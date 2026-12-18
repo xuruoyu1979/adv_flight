@@ -171,6 +171,7 @@ void TitleScene::dealEvent(EngineEvent& e)
             LOG("[kys] after RandomRole: {} free={} largest={}\n", rr, kys_heap_free(), kys_heap_largest());
             if (rr == 0)
             {
+                Font::getInstance()->clearBuffer();   // adv_kys: free the status screen's glyph textures
                 MainScene::getInstance()->setManPosition(Save::getInstance()->MainMapX, Save::getInstance()->MainMapY);
                 MainScene::getInstance()->setTowards(1);
                 int s = GameUtil::getInstance()->getInt("constant", "begin_scene", 70);

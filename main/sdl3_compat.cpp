@@ -27,18 +27,20 @@ static uint64_t g_start_us = 0;
 
 void set_error(const char* msg) { std::snprintf(g_error, sizeof(g_error), "%s", msg ? msg : ""); }
 
-uint16_t rgb565(int r, int g, int b)
+// 8-bit indexed (RGB332) framebuffer and textures: half the RAM of RGB565.
+// The panel output path expands the index through a 256-entry palette table.
+uint8_t rgb565(int r, int g, int b)
 {
     if (r < 0) r = 0; if (r > 255) r = 255;
     if (g < 0) g = 0; if (g > 255) g = 255;
     if (b < 0) b = 0; if (b > 255) b = 255;
-    return (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+    return (uint8_t)((r & 0xE0) | ((g >> 3) & 0x1C) | (b >> 6));
 }
-void unpack565(uint16_t c, int& r, int& g, int& b)
+void unpack565(uint8_t c, int& r, int& g, int& b)
 {
-    r = ((c >> 11) & 31) * 255 / 31;
-    g = ((c >> 5) & 63) * 255 / 63;
-    b = (c & 31) * 255 / 31;
+    r = ((c >> 5) & 7) * 255 / 7;
+    g = ((c >> 2) & 7) * 255 / 7;
+    b = (c & 3) * 255 / 3;
 }
 
 static uint64_t now_us()

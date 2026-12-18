@@ -12,7 +12,7 @@ struct KyTexture : public SDL_Texture
 {
     int pw = 0, ph = 0;      // pixel buffer size (downscaled)
     bool has_alpha = false;
-    uint16_t* rgb = nullptr; // RGB565, pw*ph
+    uint8_t* rgb = nullptr;  // RGB332, pw*ph
     uint8_t* a = nullptr;    // alpha plane pw*ph or nullptr
     uint32_t blend = SDL_BLENDMODE_BLEND;
     Uint8 rmod = 255, gmod = 255, bmod = 255, amod = 255;
@@ -72,8 +72,8 @@ extern int g_img2_has_a;
 extern char g_error[256];
 
 void set_error(const char* msg);
-uint16_t rgb565(int r, int g, int b);
-void unpack565(uint16_t c, int& r, int& g, int& b);
+uint8_t rgb565(int r, int g, int b);
+void unpack565(uint8_t c, int& r, int& g, int& b);
 KyTexture* tex_create(int logical_w, int logical_h, bool is_target);
 void tex_free(KyTexture* t);
 void renderer_draw_quad(KyTexture* tex, const float dst[4][2], const float uv[4][2],

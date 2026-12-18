@@ -1,4 +1,5 @@
 ﻿#include "MainScene.h"
+#include "kys_heap.h"
 #include "Console.h"
 #include "DayNightSystem.h"
 #include "Fade.h"
@@ -28,7 +29,7 @@ MainScene::MainScene()
     data_readed_ = true;
 
     cloud_group_ = std::make_shared<CloudGroup>();
-    cloud_group_->init(20, COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
+    cloud_group_->init(8, COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
     addChild(cloud_group_);
     //getEntrance();
     addChild(Weather::getInstance());
@@ -242,6 +243,13 @@ void MainScene::updateFrame()
         stopWalking();
         setVisible(true);
         mapdata_.close();   // adv_kys: free the main-map cache while inside a sub scene
+        LOG("[kys] after mapdata close: free={} largest={}\n", kys_heap_free(), kys_heap_largest());
+        {
+            // adv_kys: reclaim the title/head texture groups (used by the RandomRole screen)
+            TextureManager::getInstance()->unloadGroup("title");
+            TextureManager::getInstance()->unloadGroup("head");
+            LOG("[kys] after unload title/head: free={} largest={}\n", kys_heap_free(), kys_heap_largest());
+        }
         {
         auto sub_map = std::make_shared<SubScene>(force_submap_);
         sub_map->setManViewPosition(force_submap_x_, force_submap_y_);

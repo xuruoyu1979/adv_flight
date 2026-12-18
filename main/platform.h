@@ -19,7 +19,7 @@ void platform_init(void);
 void platform_keyboard_poll(void);
 bool platform_key_down(uint8_t key_id);
 // Present a w x h framebuffer of RGB565 pixels (w=240, h=135 expected).
-void platform_present(uint16_t* color565, int w, int h);
+void platform_present(uint8_t* pixels, int w, int h);
 uint32_t platform_free_heap(void);
 uint32_t platform_largest_free(void);
 bool platform_sd_mount(void);

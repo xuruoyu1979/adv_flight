@@ -4,6 +4,7 @@
 #include "TextureManager.h"
 #include "UIRenderer.h"
 #include <iostream>
+#include <cmath>
 
 Font::Font()
 {
@@ -42,94 +43,74 @@ int Font::draw(const std::string& text, int size, int x, int y, Color color, uin
 
 //实际执行渲染，在当前渲染目标上绘制文字
 //size 为渲染目标像素尺寸，(x, y) 为渲染目标坐标
+extern float g_scale;
+extern "C" {
+bool kys_font10_open(const char* path);
+bool kys_font10_glyph(uint32_t cp, const uint8_t** bm, int* adv);
+void kys_font10_blit(int px, int py, const uint8_t* bm, uint8_t color, uint8_t alpha);
+}
+uint8_t rgb565(int r, int g, int b);
+
+//实际执行渲染：用 FONT10（10x10 1bpp，Fusion Pixel 10px）直接画到当前渲染目标。
+//x/y 为 1280x720 的逻辑坐标，这里的 size 只作为行高参考（字形固定 10px 物理大小）。
 int Font::renderText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha)
 {
-    if (text.empty() || size <= 0 || alpha == 0)
+    if (text.empty() || alpha == 0)
     {
         return 0;
     }
-    int line = 1;
-    int p = 0;
-    color.a = alpha;
-    std::string text1;
-    int x0 = x;
-    const std::string* textp = &text;
-    if (simplified_)
+    static bool f10_ready = false;
+    if (!f10_ready)
     {
-        text1 = t2s_buffer_[text];
-        if (text1.empty())
+        f10_ready = true;
+        std::string fp = GameUtil::PATH() + "font/FONT10.bin";
+        if (!kys_font10_open(fp.c_str()))
         {
-            text1 = cct2s_.conv(text);
-            t2s_buffer_[text] = text1;
+            LOG("[kys] FONT10 open failed: {}\n", fp);
         }
-        textp = &text1;
     }
-
-    while (p < textp->size())
+    const float sc = g_scale;
+    const uint8_t col = rgb565(color.r, color.g, color.b);
+    const int line_h = (int)(10.0f / sc + 0.5f);
+    int line = 1;
+    int x0 = x;
+    int p = 0;
+    const int n = (int)text.size();
+    while (p < n)
     {
-        int w = size, h = size;
-        uint32_t c = (uint8_t)textp->data()[p];
-        p++;
+        uint32_t c = (uint8_t)text[p++];
         if (c == '\n')
         {
-            y += h;
+            y += line_h;
             x = x0;
             line++;
             continue;
         }
-        // adv_kys: proper UTF-8 decoding (the original formula produced
-        // values like 0x8babe8 which never matched a glyph codepoint).
-        if (c >= 0xf0 && p + 2 < (int)textp->size())
+        if (c >= 0xf0 && p + 2 < n)
         {
-            c = ((c & 0x07) << 18) | (((uint8_t)textp->data()[p] & 0x3f) << 12)
-                | (((uint8_t)textp->data()[p + 1] & 0x3f) << 6) | ((uint8_t)textp->data()[p + 2] & 0x3f);
+            c = ((c & 0x07) << 18) | (((uint8_t)text[p] & 0x3f) << 12)
+                | (((uint8_t)text[p + 1] & 0x3f) << 6) | ((uint8_t)text[p + 2] & 0x3f);
             p += 3;
         }
-        else if (c >= 0xe0 && p + 1 < (int)textp->size())
+        else if (c >= 0xe0 && p + 1 < n)
         {
-            c = ((c & 0x0f) << 12) | (((uint8_t)textp->data()[p] & 0x3f) << 6) | ((uint8_t)textp->data()[p + 1] & 0x3f);
+            c = ((c & 0x0f) << 12) | (((uint8_t)text[p] & 0x3f) << 6) | ((uint8_t)text[p + 1] & 0x3f);
             p += 2;
         }
-        else if (c >= 0xc0 && p < (int)textp->size())
+        else if (c >= 0xc0 && p < n)
         {
-            c = ((c & 0x1f) << 6) | ((uint8_t)textp->data()[p] & 0x3f);
+            c = ((c & 0x1f) << 6) | ((uint8_t)text[p] & 0x3f);
             p++;
         }
-        auto tex = getGlyphTexture(c, size);
-        if (!tex)
+        const uint8_t* bm = nullptr;
+        int adv = c < 0x80 ? 5 : 10;
+        if (kys_font10_glyph(c, &bm, &adv) && bm)
         {
-            continue;
+            int px = (int)std::lround(x * sc);
+            int py = (int)std::lround(y * sc);
+            kys_font10_blit(px, py, bm, col, alpha);
         }
-
-        int x1 = x;
-        int y1 = y;
-        if (c < 128)
-        {
-            w = size / 2;
-            int native_w, native_h;
-            Engine::getInstance()->getTextureSize(tex, native_w, native_h);
-            int draw_w = (std::min)(native_w, w);
-            x1 += (w - draw_w) / 2;
-            y1 = y + 4;
-            if (c > ' ')
-            {
-                Engine::getInstance()->setColor(tex, { uint8_t(color.r / 10), uint8_t(color.g / 10), uint8_t(color.b / 10), color.a });
-                Engine::getInstance()->renderTexture(tex, x1 + 1, y1, draw_w, size);
-                Engine::getInstance()->setColor(tex, color);
-                Engine::getInstance()->renderTexture(tex, x1, y1, draw_w, size);
-            }
-        }
-        else
-        {
-            if (c > ' ')
-            {
-                Engine::getInstance()->setColor(tex, { uint8_t(color.r / 10), uint8_t(color.g / 10), uint8_t(color.b / 10), color.a });
-                Engine::getInstance()->renderTexture(tex, x1 + 1, y1, -1, -1);
-                Engine::getInstance()->setColor(tex, color);
-                Engine::getInstance()->renderTexture(tex, x1, y1, -1, -1);
-            }
-        }
-        x += w;
+        x += (int)(adv / sc + 0.5f);
     }
     return line;
 }

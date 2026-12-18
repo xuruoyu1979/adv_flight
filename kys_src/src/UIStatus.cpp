@@ -508,6 +508,7 @@ void UIStatus::setExtentionVisible(bool b)
 // line spacing, which cannot hold the 2x-scaled text).
 void UIStatus::drawCompact()
 {
+    static int dbg = 0; if (dbg < 3) { dbg++; printf("[kys] drawCompact called\n"); }
     auto font = Font::getInstance();
     const Color white{ 255, 255, 255, 255 };
     const Color gold{ 255, 215, 0, 255 };

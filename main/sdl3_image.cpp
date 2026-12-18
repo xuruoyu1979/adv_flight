@@ -27,10 +27,18 @@ static SDL_Surface* decode_img2(const uint8_t* d, size_t size)
     size_t n = (size_t)pw * ph;
     size_t need = n * (has_a ? 3 : 2);
     if (size < 18 + need) return nullptr;
-    uint16_t* rgb = (uint16_t*)kys_alloc(n * 2);
+    uint8_t* rgb = (uint8_t*)kys_alloc(n);
     uint8_t* a = has_a ? (uint8_t*)kys_alloc(n) : nullptr;
     if (!rgb || (has_a && !a)) { kys_free(rgb); kys_free(a); return nullptr; }
-    std::memcpy(rgb, d + 18, n * 2);
+    {
+        // RGB565 payload -> 8-bit RGB332
+        const uint8_t* src = d + 18;
+        for (size_t i = 0; i < n; i++)
+        {
+            uint16_t c = (uint16_t)(src[i * 2] | (src[i * 2 + 1] << 8));
+            rgb[i] = (uint8_t)(((c >> 8) & 0xE0) | ((c >> 6) & 0x1C) | ((c >> 3) & 0x03));
+        }
+    }
     if (has_a) std::memcpy(a, d + 18 + n * 2, n);
     SDL_Surface* s = new SDL_Surface();
     std::memset(s, 0, sizeof(SDL_Surface));
@@ -119,10 +127,13 @@ SDL_Surface* IMG_Load(const char* file)
         int has_a = hdr[8] != 0;
         if (lw <= 0 || lh <= 0 || pw <= 0 || ph <= 0) { std::fclose(f); return nullptr; }
         size_t n = (size_t)pw * ph;
-        uint16_t* rgb = (uint16_t*)kys_alloc(n * 2);
+        uint16_t* src565 = (uint16_t*)std::malloc(n * 2);
+        uint8_t* rgb = (uint8_t*)kys_alloc(n);
         uint8_t* a = has_a ? (uint8_t*)kys_alloc(n) : nullptr;
-        bool ok = rgb && (!has_a || a);
-        if (ok) ok = std::fread(rgb, 2, n, f) == n;
+        bool ok = src565 && rgb && (!has_a || a);
+        if (ok) ok = std::fread(src565, 2, n, f) == n;
+        if (ok) { for (size_t i = 0; i < n; i++) { uint16_t c = src565[i]; rgb[i] = (uint8_t)(((c >> 8) & 0xE0) | ((c >> 6) & 0x1C) | ((c >> 3) & 0x03)); } }
+        if (src565) std::free(src565);
         if (ok && has_a) ok = std::fread(a, 1, n, f) == n;
         std::fclose(f);
         if (!ok) {
