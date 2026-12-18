@@ -141,6 +141,7 @@ void TitleScene::dealEvent(EngineEvent& e)
         Font::getInstance()->clearBuffer();
         LOG("[kys] after clearBuffer: free={} largest={}\n", kys_heap_free(), kys_heap_largest());
         LOG("[kys] before Save::load(0): free={} largest={}\n", kys_heap_free(), kys_heap_largest());
+        LOG("[kys] sizeof Role={} RoleSave={} Item={} Magic={} SubMapInfo={} Shop={} ItemList={}\n", (int)sizeof(Role), (int)sizeof(RoleSave), (int)sizeof(Item), (int)sizeof(Magic), (int)sizeof(SubMapInfo), (int)sizeof(Shop), (int)sizeof(ItemList));
         Save::getInstance()->load(0);
         LOG("[kys] after Save::load(0): free={} largest={}\n", kys_heap_free(), kys_heap_largest());
         std::string name;

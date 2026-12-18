@@ -421,28 +421,11 @@ public:
 
 public:
     //以下用于一些被动移动的计算，例如闪身，击退等，主动移动可以直接修改坐标
-    int16_t HurtFrame = 0;      //正在受到伤害
-    int16_t CoolDown = 0;       //冷却
-    int16_t Attention = 0;      //出场
-    int16_t Invincible = 0;     //无敌时间
-    int16_t Frozen = 0;         //静止时间
-    int16_t Shake = 0;          //震动时间
 
-    int16_t HaveAction = 0;        //开始行动
-    int16_t ActType = -1;          //医拳剑刀特
-    int16_t ActFrame = 0;          //行动帧数
-    int16_t PreActTimer = 0;       //上次行动的时间
-    int16_t OperationType = -1;    //0-点攻击，1-面攻击，2-远程，3-闪身， 4-物品，5-防御
-    int16_t OperationCount = 0;    //使用同一攻击的计数
-    int16_t HurtThisFrame = 0;     //一帧内受到伤害累积
-    int16_t FindingWay = 0;        //ai正在找路
 
     double Posture = 0;    //架势，用于格挡崩防等
-    int16_t Breathless = 0;    //气绝
 
-    int16_t WalkingStep = 0;    //行走步数，在不行动且有位移时会增加
 
-    int16_t Sheild = 0;    //被攻击或格挡会掉盾，盾为0时才会掉血
 
 public:
     static Role* getMaxValue()
