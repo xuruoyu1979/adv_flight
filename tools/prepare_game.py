@@ -125,6 +125,9 @@ def main():
     ap.add_argument('src'); ap.add_argument('dst')
     ap.add_argument('--newsave-h', default=os.path.join(os.path.dirname(__file__), '../kys_src/src/NewSave.h'))
     ap.add_argument('--charset', default=os.path.join(os.path.dirname(__file__), '../main/compat/charset.txt'))
+    ap.add_argument('--font10-bdf', default='',
+                    help='Fusion Pixel 10px BDF (zh_hant) for the FONT10 font, e.g. unzipped from '
+                         'fusion-pixel-font-10px-monospaced-bdf-v2026.07.20.zip')
     args = ap.parse_args()
     SRC, DST = args.src, args.dst
     os.makedirs(DST, exist_ok=True)
@@ -208,9 +211,13 @@ def main():
     cs_path = os.path.join(DST, 'font', '_charset.tmp')
     open(cs_path, 'w', encoding='utf-8').write(''.join(sorted(charset)))
     import subprocess
-    subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), 'gen_bitmap_font.py'),
-                    os.path.join(DST, 'font', 'chinese.ttf'), cs_path,
-                    os.path.join(SRC, 'font', 'chinese.ttf')], check=True)
+    if args.font10_bdf:
+        subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), 'gen_font10.py'),
+                        os.path.join(DST, 'font', 'FONT10.bin'), cs_path, args.font10_bdf], check=True)
+    else:
+        subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), 'gen_bitmap_font.py'),
+                        os.path.join(DST, 'font', 'chinese.ttf'), cs_path,
+                        os.path.join(SRC, 'font', 'chinese.ttf')], check=True)
     os.remove(cs_path)
     # save 0
     os.makedirs(os.path.join(DST, 'save'), exist_ok=True)
