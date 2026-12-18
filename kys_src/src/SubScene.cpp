@@ -55,7 +55,6 @@ void SubScene::setID(int id)
 
 void SubScene::draw()
 {
-    { static int dbg=0; if (dbg<3) { dbg++; LOG("[kys] SubScene::draw free={} largest={}\n", kys_heap_free(), kys_heap_largest()); } }
     Color ambient_color{ 255, 255, 255, 255 };
     //int k = 0;
     struct DrawInfo
@@ -451,10 +450,8 @@ void SubScene::backRun()
 
 void SubScene::onEntrance()
 {
-    LOG("[kys] SubScene::onEntrance start free={} largest={}\n", kys_heap_free(), kys_heap_largest());
     calViewRegion();
     towards_ = MainScene::getInstance()->towards_;
-    LOG("[kys] SubScene::onEntrance after calViewRegion free={} largest={}\n", kys_heap_free(), kys_heap_largest());
 
     for (int i = 0; i < SUBMAP_EVENT_COUNT; i++)
     {
@@ -465,12 +462,10 @@ void SubScene::onEntrance()
         }
     }
 
-    LOG("[kys] SubScene::onEntrance after events free={} largest={}\n", kys_heap_free(), kys_heap_largest());
     if (force_begin_event_ >= 0)
     {
         Event::getInstance()->callEvent(force_begin_event_, this);
     }
-    LOG("[kys] SubScene::onEntrance after begin event free={} largest={}\n", kys_heap_free(), kys_heap_largest());
     //setManViewPosition(submap_info_->EntranceX, submap_info_->EntranceY);
     //RunElement::addOnRootTop(MainScene::getInstance()->getWeather());
     addChild(Weather::getInstance());

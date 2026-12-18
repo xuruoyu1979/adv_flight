@@ -615,19 +615,14 @@ int RunNode::run(bool in_root /*= true*/)
         {
             break;
         }
-        { static int dbg = 0; ++dbg; if (dbg > 180) printf("[kys] run: loop dbg=%d\n", dbg); else if (dbg % 30 == 0) printf("[kys] RunNode::run frame=%d\n", dbg); }
         dealEventSelfChilds(true);
-        { static int dbg = 0; ++dbg; if (dbg > 180) printf("[kys] run: after events dbg=%d\n", dbg); }
         if (exit_)
         {
             break;
         }
         drawAll();
-        { static int dbg = 0; ++dbg; if (dbg > 180) printf("[kys] run: after draw dbg=%d\n", dbg); }
         checkFrame();
-        { static int dbg = 0; ++dbg; if (dbg > 180) printf("[kys] run: after frame dbg=%d\n", dbg); }
         present();
-        { static int dbg = 0; ++dbg; if (dbg > 180) printf("[kys] run: after present dbg=%d\n", dbg); }
     }
     running_ = false;
     onExit();

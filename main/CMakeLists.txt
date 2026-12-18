@@ -43,6 +43,7 @@ set(KYS_SRCS
     "${KYS_SRC_DIR}/src/Save.cpp"
     "${KYS_SRC_DIR}/src/Scene.cpp"
     "${KYS_SRC_DIR}/src/ScriptCifa.cpp"
+    "${KYS_SRC_DIR}/src/cifa_events_gen.cpp"
     "${KYS_SRC_DIR}/src/ShowExp.cpp"
     "${KYS_SRC_DIR}/src/ShowRoleDifference.cpp"
     "${KYS_SRC_DIR}/src/SubScene.cpp"

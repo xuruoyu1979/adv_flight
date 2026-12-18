@@ -150,12 +150,9 @@ void Menu::dealEvent(EngineEvent& e)
         }
         else
         {
-            printf("[kys] Menu::dealEvent direct=%d active=%d n=%d\n", (int)direct, active_child_, (int)childs_.size());
             active_child_ = findNextVisibleChild(active_child_, direct);
-            printf("[kys] Menu::dealEvent -> active=%d\n", active_child_);
         }
         forceActiveChild();
-        printf("[kys] Menu::dealEvent forceActiveChild done\n");
     }
     if (e.type == EVENT_MOUSE_MOTION
         || ((e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP) && e.button.button == BUTTON_LEFT))
@@ -195,7 +192,6 @@ void Menu::onPressedOK()
         return;
     }
     checkActiveToResult();
-    printf("[kys] Menu::onPressedOK result=%d active=%d\n", result_, active_child_);
     if (result_ >= 0)
     {
         setExit(true);
@@ -209,10 +205,8 @@ void Menu::onPressedCancel()
 
 void Menu::onEntrance()
 {
-    printf("[kys] Menu::onEntrance start=%d n=%d\n", start_, (int)childs_.size());
     active_child_ = start_;
     forceActiveChild();
-    printf("[kys] Menu::onEntrance done\n");
 }
 
 void Menu::onExit()

@@ -242,20 +242,51 @@ void platform_present(uint8_t* pixels, int w, int h) {
     if (g_fb_dump_req)
     {
         g_fb_dump_req = 0;
-        // dump as RGB565 RGB (little-endian) for the host tool
-        uint16_t* tmp = (uint16_t*)heap_caps_malloc(LCD_H_RES * LCD_V_RES * 2, MALLOC_CAP_8BIT);
-        if (tmp)
+        // dump the indexed framebuffer as RGB565 (little-endian) without a full-frame buffer
+        static const char b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        int n = w * h * 2;
+        printf("FBDUMP %d %d %d\n", w, h, n);
+        static uint16_t row[LCD_H_RES];
+        char out[4096 + 8];
+        int o = 0;
+        // encode as a stream of bytes: for each pixel produce 2 bytes (lo, hi) of RGB565
+        int bpos = 0;
+        uint8_t pending[3];
+        for (int y = 0; y < h; y++)
         {
-            for (int i = 0; i < w * h; i++)
+            for (int x = 0; x < w; x++)
             {
-                uint32_t r = ((pixels[i] >> 5) & 7) * 255 / 7;
-                uint32_t g = ((pixels[i] >> 2) & 7) * 255 / 7;
-                uint32_t b = (pixels[i] & 3) * 255 / 3;
-                tmp[i] = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
+                uint8_t c = pixels[y * w + x];
+                uint32_t r = ((c >> 5) & 7) * 255 / 7;
+                uint32_t g = ((c >> 2) & 7) * 255 / 7;
+                uint32_t b = (c & 3) * 255 / 3;
+                uint16_t v = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
+                row[x] = v;
             }
-            fb_dump_rgb565(tmp, w, h);
-            heap_caps_free(tmp);
+            const uint8_t* p = (const uint8_t*)row;
+            for (int i = 0; i < w * 2; i++)
+            {
+                pending[bpos++] = p[i];
+                if (bpos == 3)
+                {
+                    uint32_t v = ((uint32_t)pending[0] << 16) | ((uint32_t)pending[1] << 8) | pending[2];
+                    out[o++] = b64[(v >> 18) & 63]; out[o++] = b64[(v >> 12) & 63];
+                    out[o++] = b64[(v >> 6) & 63]; out[o++] = b64[v & 63];
+                    bpos = 0;
+                    if (o >= 4096) { out[o] = 0; fputs(out, stdout); o = 0; vTaskDelay(1); }
+                }
+            }
         }
+        if (bpos > 0)
+        {
+            uint32_t v = (uint32_t)pending[0] << 16;
+            if (bpos == 2) v |= (uint32_t)pending[1] << 8;
+            out[o++] = b64[(v >> 18) & 63]; out[o++] = b64[(v >> 12) & 63];
+            out[o++] = (bpos == 2) ? b64[(v >> 6) & 63] : '=';
+            out[o++] = '=';
+        }
+        if (o) { out[o] = 0; fputs(out, stdout); }
+        puts("\nFBEND");
     }
 }
 
