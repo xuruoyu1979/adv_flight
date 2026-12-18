@@ -9,7 +9,7 @@
 // Target pixel buffer accessor
 struct TargetView
 {
-    uint8_t* rgb;   // RGB332
+    uint8_t* rgb;   // 8-bit palette index
     uint8_t* a;     // optional alpha plane (only targets have null)
     int w, h;
 };
@@ -25,8 +25,8 @@ static inline void blend_pixel(uint8_t* dst, int r, int g, int b, int sa, uint32
 {
     if (sa <= 0) return;
     if (blend == SDL_BLENDMODE_NONE || sa >= 255) {
-        if (blend == SDL_BLENDMODE_NONE) { *dst = rgb565(r, g, b); return; }
-        if (sa >= 255) { *dst = rgb565(r, g, b); return; }
+        *dst = rgb565(r, g, b);
+        return;
     }
     int dr, dg, db; unpack565(*dst, dr, dg, db);
     int nr, ng, nb;
@@ -78,6 +78,63 @@ void blit_scaled(const TargetView& tv, KyTexture* src,
 }
 
 static inline float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+// Scaled blit with per-vertex (bilinear) colour factors, matching the SDL
+// vertex-colour semantics used by Engine::renderTextureLight. dst rect in
+// pixels, src rect in texture pixels. Falls back to flat blit when colours
+// are uniform (callers use blit_scaled directly for that).
+static void blit_scaled_light(const TargetView& tv, KyTexture* src,
+                       int dx0, int dy0, int dw, int dh,
+                       float sx0, float sy0, float sx1, float sy1,
+                       const float col[4][4], uint32_t blend)
+{
+    if (!src || !src->rgb) return;
+    if (dw <= 0 || dh <= 0) return;
+    int x0 = dx0 < 0 ? 0 : dx0, y0 = dy0 < 0 ? 0 : dy0;
+    int x1 = dx0 + dw > tv.w ? tv.w : dx0 + dw, y1 = dy0 + dh > tv.h ? tv.h : dy0 + dh;
+    if (x1 <= x0 || y1 <= y0) return;
+    const int sw = src->pw, sh = src->ph;
+    const float dus = (sx1 - sx0) / dw, dvs = (sy1 - sy0) / dh;
+    const bool sa = src->has_alpha && src->a;
+    const float tr = src->rmod / 255.0f, tg = src->gmod / 255.0f, tb = src->bmod / 255.0f, ta = src->amod / 255.0f;
+    const bool blend_on = blend != SDL_BLENDMODE_NONE;
+    for (int y = y0; y < y1; y++) {
+        float fy = (y - dy0 + 0.5f) / dh;
+        float v = sy0 + (y - dy0 + 0.5f) * dvs;
+        int sy = (int)v; if (sy < 0) sy = 0; if (sy >= sh) sy = sh - 1;
+        const uint8_t* srow = src->rgb + (size_t)sy * sw;
+        const uint8_t* arow = sa ? src->a + (size_t)sy * sw : nullptr;
+        uint8_t* drow = tv.rgb + (size_t)y * tv.w;
+        // top/bottom colour interpolation along y
+        for (int x = x0; x < x1; x++) {
+            float fx = (x - dx0 + 0.5f) / dw;
+            float u = sx0 + (x - dx0 + 0.5f) * dus;
+            int sxi = (int)u; if (sxi < 0) sxi = 0; if (sxi >= sw) sxi = sw - 1;
+            int r, g, b; unpack565(srow[sxi], r, g, b);
+            int al = arow ? arow[sxi] : 255;
+            float w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+            float cr = col[0][0] * w00 + col[1][0] * w10 + col[2][0] * w01 + col[3][0] * w11;
+            float cg = col[0][1] * w00 + col[1][1] * w10 + col[2][1] * w01 + col[3][1] * w11;
+            float cb = col[0][2] * w00 + col[1][2] * w10 + col[2][2] * w01 + col[3][2] * w11;
+            float ca = col[0][3] * w00 + col[1][3] * w10 + col[2][3] * w01 + col[3][3] * w11;
+            int rr = (int)(r * cr * tr);
+            int gg = (int)(g * cg * tg);
+            int bb = (int)(b * cb * tb);
+            int af = (int)(al * ca * ta);
+            if (blend_on) blend_pixel(drow + x, rr, gg, bb, af, blend);
+            else drow[x] = (af > 0) ? rgb565(rr, gg, bb) : drow[x];
+        }
+    }
+}
+
+void blit_scaled_light_tv(KyTexture* src, int dx0, int dy0, int dw, int dh,
+                          float sx0, float sy0, float sx1, float sy1,
+                          const float col[4][4], uint32_t blend)
+{
+    TargetView tv = get_target(g_renderer.target);
+    if (!tv.rgb) return;
+    blit_scaled_light(tv, src, dx0, dy0, dw, dh, sx0, sy0, sx1, sy1, col, blend);
+}
 
 // Generic textured triangle: p[3] pixel coords, uv[3] normalized, col[3][4] (r,g,b,a 0..1)
 void raster_tri(const TargetView& tv, KyTexture* src,

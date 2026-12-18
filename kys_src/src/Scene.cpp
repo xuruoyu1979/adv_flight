@@ -67,6 +67,12 @@ std::vector<Color> Scene::wallLanternColors(int number, int x, int y, Point posi
 void Scene::renderLanternScene(Point position)
 {
     auto engine = Engine::getInstance();
+    (void)position;
+    // adv_kys: the radial lantern pass needs an extra full-screen target and
+    // a large vertex mesh; the small-RAM target skips it and just presents the
+    // scene (DayNightSystem is forced to daylight, see force_day_).
+    engine->renderTextureToMain("scene");
+    return;
     auto ambient = DayNightSystem::getInstance()->getLighting().ambient_color;
     if (ambient.r == 255 && ambient.g == 255 && ambient.b == 255)
     {

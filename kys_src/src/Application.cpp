@@ -36,6 +36,9 @@ int Application::run()
     int fullscreen = game->getInt("game", "fullscreen", 0);
 
     auto engine = Engine::getInstance();
+    // adv_kys: keep the legacy 1280x720 logical space for world/game code
+    // (TILE_W etc.), but the main texture is the physical 240x135 framebuffer
+    // and scenes draw straight into it (g_scale = 0.1875); no scene texture.
     engine->setUISize(UI_WIDTH, UI_HEIGHT);
     if (engine->init(nullptr, 0, 0, renderer_, fullscreen) != 0)
     {
@@ -95,7 +98,13 @@ void Application::config()
     UIKeyConfig::readFromString(game->getString("game", "key", ""));
     Scene::setKeyWalkDealy(game->getInt("game", "walk_speed", 20));
     RunNode::setUseVirtualStick(game->getInt("game", "use_virtual_stick", 0));
+#ifdef ESP_PLATFORM
+    // adv_kys: world drawn 1:1 on the 240x135 panel now needs 2x tile scale
+    // (same visible area as the old 640x360 scene canvas rendered to 1280x720)
+    Scene::setTileScale(2);
+#else
     Scene::setTileScale(game->getInt("game", "tile_scale", 1));
+#endif
 #ifdef __ANDROID__
     RunNode::setUseVirtualStick(game->getInt("game", "use_virtual_stick", 1));
 #endif

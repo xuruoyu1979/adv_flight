@@ -18,6 +18,7 @@ extern bool cifaRunEventScript(int id);
 #include "TextureManager.h"
 #include "UIShop.h"
 #include "filefunc.h"
+extern "C" uint32_t kys_heap_free(void);
 #include "strfunc.h"
 
 Event::Event()

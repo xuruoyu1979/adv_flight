@@ -12,7 +12,7 @@ struct KyTexture : public SDL_Texture
 {
     int pw = 0, ph = 0;      // pixel buffer size (downscaled)
     bool has_alpha = false;
-    uint8_t* rgb = nullptr;  // RGB332, pw*ph
+    uint8_t* rgb = nullptr;  // 8-bit indexed (256-colour palette), pw*ph
     uint8_t* a = nullptr;    // alpha plane pw*ph or nullptr
     uint32_t blend = SDL_BLENDMODE_BLEND;
     Uint8 rmod = 255, gmod = 255, bmod = 255, amod = 255;
@@ -82,6 +82,10 @@ void renderer_draw_quad(KyTexture* tex, const float dst[4][2], const float uv[4]
 void renderer_fill_rect(int x, int y, int w, int h, uint32_t blend);
 void renderer_fill_rect_color(float x, float y, float w, float h, int r, int g, int b, int a, uint32_t blend);
 void renderer_present(void);
+bool draw_blit_1to1(struct SDL_Texture* ktx, float dx, float dy, float dw, float dh);
+void blit_scaled_light_tv(KyTexture* src, int dx0, int dy0, int dw, int dh,
+                          float sx0, float sy0, float sx1, float sy1,
+                          const float col[4][4], uint32_t blend);
 void blit_scaled_tv(KyTexture* src, int dx0, int dy0, int dw, int dh,
                     float sx0, float sy0, float sx1, float sy1,
                     float cr, float cg, float cb, float ca, uint32_t blend);

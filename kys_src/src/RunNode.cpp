@@ -578,8 +578,12 @@ void RunNode::present()
         e->resetRenderTimes();
     }
     e->resetRenderTarget();
+#ifdef ESP_PLATFORM
+    // adv_kys: the main texture IS the screen framebuffer - nothing to copy.
+#else
     e->fillColor({ 0, 0, 0, 255 }, 0, 0, -1, -1, BLENDMODE_NONE);
     e->renderMainTextureToWindow();
+#endif
     Font::getInstance()->executeDrawCalls();
     McpServer::instance().captureFrame();
     e->renderPresent();

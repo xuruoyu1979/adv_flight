@@ -7,6 +7,7 @@
 #include <driver/spi_master.h>
 #include <driver/sdspi_host.h>
 #include <esp_heap_caps.h>
+#include <esp_timer.h>
 #include <esp_lcd_panel_io.h>
 #include <esp_lcd_panel_ops.h>
 #include <esp_lcd_panel_vendor.h>
@@ -180,16 +181,17 @@ void platform_init(void) {
 
 // --- temporary framebuffer dump (base64 over stdout) for remote inspection ---
 int g_fb_dump_req = 0;
-// RGB332 (8-bit indexed) -> RGB565 big-endian palette used by the panel path
+// palette index -> RGB565 (big-endian for the panel): 6x6x6 cube + 40 greys
 static uint16_t g_pal565[256];
 static bool g_pal565_ready = false;
 static void build_pal565(void)
 {
+    static const uint8_t lvl[6] = { 0, 51, 102, 153, 204, 255 };
     for (int i = 0; i < 256; i++)
     {
-        uint32_t r = ((i >> 5) & 7) * 255 / 7;
-        uint32_t g = ((i >> 2) & 7) * 255 / 7;
-        uint32_t b = (i & 3) * 255 / 3;
+        uint32_t r, g, b;
+        if (i >= 216) { r = g = b = (uint32_t)(i - 216) * 255 / 39; }
+        else { r = lvl[i / 36]; g = lvl[(i / 6) % 6]; b = lvl[i % 6]; }
         uint16_t c = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
         g_pal565[i] = (uint16_t)((c >> 8) | (c << 8));   // panel wants big-endian
     }
@@ -205,9 +207,9 @@ static void fb_dump_rgb565(const uint16_t* px, int w, int h)
     int o = 0;
     for (int i = 0; i < n; i += 3)
     {
-        uint32_t v = p[i] << 16;
-        if (i + 1 < n) v |= p[i + 1] << 8;
-        if (i + 2 < n) v |= p[i + 2];
+        uint32_t v = (uint32_t)p[i] << 16;
+        if (i + 1 < n) v |= (uint32_t)p[i + 1] << 8;
+        if (i + 2 < n) v |= (uint32_t)p[i + 2];
         out[o++] = b64[(v >> 18) & 63];
         out[o++] = b64[(v >> 12) & 63];
         out[o++] = (i + 1 < n) ? b64[(v >> 6) & 63] : '=';
@@ -218,8 +220,8 @@ static void fb_dump_rgb565(const uint16_t* px, int w, int h)
     puts("\nFBEND");
 }
 
-// Present a 240x135 indexed (RGB332) framebuffer to the panel: expand each
-// strip through the palette into a 4 KB DMA buffer and send it.
+// Present a 240x135 palette-indexed framebuffer to the panel: expand each
+// strip through the palette into a DMA buffer and send it.
 #define PRESENT_STRIP_ROWS 8
 static uint16_t g_strip[LCD_H_RES * PRESENT_STRIP_ROWS];
 void platform_present(uint8_t* pixels, int w, int h) {
@@ -243,49 +245,43 @@ void platform_present(uint8_t* pixels, int w, int h) {
     {
         g_fb_dump_req = 0;
         // dump the indexed framebuffer as RGB565 (little-endian) without a full-frame buffer
-        static const char b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        int n = w * h * 2;
-        printf("FBDUMP %d %d %d\n", w, h, n);
+        printf("FBDUMP %d %d %d\n", w, h, w * h * 2);
         static uint16_t row[LCD_H_RES];
-        char out[4096 + 8];
-        int o = 0;
-        // encode as a stream of bytes: for each pixel produce 2 bytes (lo, hi) of RGB565
-        int bpos = 0;
-        uint8_t pending[3];
         for (int y = 0; y < h; y++)
         {
             for (int x = 0; x < w; x++)
             {
-                uint8_t c = pixels[y * w + x];
-                uint32_t r = ((c >> 5) & 7) * 255 / 7;
-                uint32_t g = ((c >> 2) & 7) * 255 / 7;
-                uint32_t b = (c & 3) * 255 / 3;
-                uint16_t v = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
-                row[x] = v;
+                uint16_t c = g_pal565[pixels[y * w + x]];
+                row[x] = (uint16_t)((c >> 8) | (c << 8));   // little-endian for the host
             }
-            const uint8_t* p = (const uint8_t*)row;
-            for (int i = 0; i < w * 2; i++)
+            // (row based dump)
             {
-                pending[bpos++] = p[i];
-                if (bpos == 3)
+                static const char b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+                static char out[4096 + 8];
+                static int o = 0;
+                static int bpos = 0;
+                static uint8_t pending[3];
+                const uint8_t* p = (const uint8_t*)row;
+                for (int i = 0; i < w * 2; i++)
                 {
-                    uint32_t v = ((uint32_t)pending[0] << 16) | ((uint32_t)pending[1] << 8) | pending[2];
-                    out[o++] = b64[(v >> 18) & 63]; out[o++] = b64[(v >> 12) & 63];
-                    out[o++] = b64[(v >> 6) & 63]; out[o++] = b64[v & 63];
-                    bpos = 0;
-                    if (o >= 4096) { out[o] = 0; fputs(out, stdout); o = 0; vTaskDelay(1); }
+                    pending[bpos++] = p[i];
+                    if (bpos == 3)
+                    {
+                        uint32_t v = ((uint32_t)pending[0] << 16) | ((uint32_t)pending[1] << 8) | pending[2];
+                        out[o++] = b64[(v >> 18) & 63]; out[o++] = b64[(v >> 12) & 63];
+                        out[o++] = b64[(v >> 6) & 63]; out[o++] = b64[v & 63];
+                        bpos = 0;
+                        if (o >= 4096) { out[o] = 0; fputs(out, stdout); o = 0; vTaskDelay(1); }
+                    }
+                }
+                if (y == h - 1)
+                {
+                    if (bpos == 1) { uint32_t v = (uint32_t)pending[0] << 16; out[o++] = b64[(v >> 18) & 63]; out[o++] = b64[(v >> 12) & 63]; out[o++] = '='; out[o++] = '='; }
+                    else if (bpos == 2) { uint32_t v = ((uint32_t)pending[0] << 16) | ((uint32_t)pending[1] << 8); out[o++] = b64[(v >> 18) & 63]; out[o++] = b64[(v >> 12) & 63]; out[o++] = b64[(v >> 6) & 63]; out[o++] = '='; }
+                    if (o) { out[o] = 0; fputs(out, stdout); o = 0; }
                 }
             }
         }
-        if (bpos > 0)
-        {
-            uint32_t v = (uint32_t)pending[0] << 16;
-            if (bpos == 2) v |= (uint32_t)pending[1] << 8;
-            out[o++] = b64[(v >> 18) & 63]; out[o++] = b64[(v >> 12) & 63];
-            out[o++] = (bpos == 2) ? b64[(v >> 6) & 63] : '=';
-            out[o++] = '=';
-        }
-        if (o) { out[o] = 0; fputs(out, stdout); }
         puts("\nFBEND");
     }
 }
@@ -355,6 +351,8 @@ bool platform_sd_mount(void) {
 }
 
 uint32_t kys_heap_free(void) { return (uint32_t)esp_get_free_heap_size(); }
+uint64_t kys_ticks_us(void) { return (uint64_t)esp_timer_get_time(); }
+
 uint32_t kys_heap_largest(void) { return (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT); }
 
 #include "esp_heap_caps.h"

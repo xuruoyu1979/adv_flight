@@ -55,6 +55,9 @@ void SubScene::setID(int id)
 
 void SubScene::draw()
 {
+#ifdef ESP_PLATFORM
+    extern int g_scene_zoom2; g_scene_zoom2 = 1;
+#endif
     Color ambient_color{ 255, 255, 255, 255 };
     //int k = 0;
     struct DrawInfo
@@ -137,7 +140,7 @@ void SubScene::draw()
         }
         //#endif
     }
-    std::vector<Color> color_v(4, ambient_color);
+    const std::vector<Color> color_v(4, ambient_color);
     auto lamp = getWalkingPositionOnRender(man_x_, man_y_, view_x_, view_y_);
     double lamp_height = submap_info_->BuildingHeight(man_x_, man_y_);
     if (walking_)
@@ -149,7 +152,14 @@ void SubScene::draw()
     }
     lamp.x += x_;
     lamp.y += y_ - int(std::lround(lamp_height * (TILE_W / 18))) - TILE_H * 3;
-    std::vector<float> brighness_v = { 0.5f, 0, 0, 0 };
+#ifdef ESP_PLATFORM
+    // adv_kys: skip the ADD-mode top-left highlight pass on the palette
+    // framebuffer (blending quantised colours in ADD mode produces visible
+    // banding noise); direct palette blits stay clean.
+    const std::vector<float> brighness_v;
+#else
+    const std::vector<float> brighness_v = { 0.5f, 0, 0, 0 };
+#endif
     //color_v[0] = { 128, 128, 128, 255 };
     //color_v[1] = { 192, 192, 192, 255 };
     //color_v[3] = { 192, 192, 192, 255 };
@@ -208,7 +218,9 @@ void SubScene::draw()
                 num = submap_info_->Building(ix, iy) / 2;
                 if (num > 0)
                 {
-                    std::vector<float> building_brightness = Scene::isWallTile(num) ? std::vector<float>{} : brighness_v;
+                
+                    const std::vector<float> empty_brightness;
+                    const std::vector<float>& building_brightness = Scene::isWallTile(num) ? empty_brightness : brighness_v;
                     auto building_colors = color_v;
                     if (Scene::isWallTile(num))
                     {
@@ -254,7 +266,11 @@ void SubScene::draw()
         }
     }
     if (!man_drawn) { draw_man(); }
+#ifdef ESP_PLATFORM
+    g_scene_zoom2 = 0;
+#endif
     renderLanternScene(lamp);
+
     //LOG("%g\n", t0.getElapsedTime());
 }
 

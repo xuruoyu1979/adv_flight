@@ -4,6 +4,14 @@
 #include "UIRenderer.h"
 #include "filefunc.h"
 #include "strfunc.h"
+static uint32_t g_use_stamp = 100;
+#include <cstdio>
+#include <dirent.h>
+#include "sdl3_internal.h"
+struct TextureGroup;
+extern "C" uint32_t kys_heap_free(void);
+extern "C" uint32_t kys_heap_largest(void);
+
 
 void TextureWarpper::setTex(Texture* t)
 {
@@ -14,12 +22,23 @@ void TextureWarpper::setTex(Texture* t)
     Engine::getInstance()->getTextureSize(t, w, h);
 }
 
+static uint32_t g_tex_load_stamp = 0;
+
 void TextureWarpper::load()
 {
     if (!loaded)
     {
+        // adv_kys: keep a reserve for the frame loop; evict older textures of
+        // this group before the allocator runs dry.
+        if (node_)
+        {
+            uint32_t f = kys_heap_free(), l = kys_heap_largest();
+            if (l < 5000u || f < 7000u)
+            {
+                static_cast<TextureGroup*>(node_)->evictFor(num_, 12000u, 7000u);
+            }
+        }
         loaded = true;
-        //LOG("Load texture {}, {}\n", group_info_->path, num_);
         if (group_info_->zip.opened())
         {
             tex[0] = Engine::getInstance()->loadImageFromMemory(group_info_->zip.readFile(std::to_string(num_) + group_info_->ext_));
@@ -56,6 +75,7 @@ void TextureWarpper::load()
         {
             Engine::getInstance()->setTextureAlphaMod(t, BLENDMODE_BLEND);
         }
+        last_use = ++g_tex_load_stamp;
     }
 }
 
@@ -118,6 +138,7 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
     if (!inited_)
     {
         inited_ = 1;
+        ka_page_base_ = 0xFFFFFFFFu;
         info_.path = path;
         if (!load_from_path)
         {
@@ -151,53 +172,83 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
         }
         if (!fast_count)
         {
-        std::vector<std::string> files;
-        if (info_.zip.opened())
-        {
-            files = info_.zip.getFileNames();
-        }
-        else
-        {
-            files = filefunc::getFilesInPath(info_.path);
-        }
+            // adv_kys: scan the directory with readdir directly (no
+            // vector<string> of every file name - that growth was
+            // OOM-triggering at low heap for the 116-entry head group).
+#ifdef ESP_PLATFORM
+            {
+                DIR* dir = opendir(info_.path.c_str());
+                int max_num = -1;
+                std::string image_ext;
+                if (dir)
+                {
+                    struct dirent* de;
+                    while ((de = readdir(dir)) != nullptr)
+                    {
+                        std::string name = de->d_name;
+                        if (name == "." || name == "..") { continue; }
+                        std::string ext = strfunc::toLowerCase(filefunc::getFileExt(name));
+                        if (ext != "png" && ext != "webp") { continue; }
+                        if (image_ext.empty()) { image_ext = ext; }
+                        else if (image_ext != ext) { closedir(dir); LOG("Texture group {} mixes PNG and WebP files; use one image format per group\n", info_.path); return; }
+                        std::string main_name = filefunc::getFileMainNameWithoutPath(name);
+                        auto nums = strfunc::findNumbers<int>(main_name);
+                        if (!nums.empty()) { max_num = (std::max)(max_num, nums[0]); }
+                    }
+                    closedir(dir);
+                }
+                if (!image_ext.empty()) { info_.ext_ = "." + image_ext; }
+                count_ = (std::max)(0, max_num + 1);
+            }
+#else
+            std::vector<std::string> files;
+            if (info_.zip.opened())
+            {
+                files = info_.zip.getFileNames();
+            }
+            else
+            {
+                files = filefunc::getFilesInPath(info_.path);
+            }
 
-        int max_num = -1;
-        std::string image_ext;
-        bool mixed_image_formats = false;
-        for (auto& f : files)
-        {
-            auto ext = strfunc::toLowerCase(filefunc::getFileExt(f));
-            if (ext != "png" && ext != "webp")
+            int max_num = -1;
+            std::string image_ext;
+            bool mixed_image_formats = false;
+            for (auto& f : files)
             {
-                continue;
+                auto ext = strfunc::toLowerCase(filefunc::getFileExt(f));
+                if (ext != "png" && ext != "webp")
+                {
+                    continue;
+                }
+                if (image_ext.empty())
+                {
+                    image_ext = ext;
+                }
+                else if (image_ext != ext)
+                {
+                    mixed_image_formats = true;
+                    break;
+                }
+                auto name = filefunc::getFileMainNameWithoutPath(f);
+                auto nums = strfunc::findNumbers<int>(name);
+                if (!nums.empty())
+                {
+                    max_num = (std::max)(max_num, nums[0]);
+                }
             }
-            if (image_ext.empty())
+            if (mixed_image_formats)
             {
-                image_ext = ext;
+                LOG("Texture group {} mixes PNG and WebP files; use one image format per group\n", info_.path);
+                return;
             }
-            else if (image_ext != ext)
+            if (!image_ext.empty())
             {
-                mixed_image_formats = true;
-                break;
+                info_.ext_ = "." + image_ext;
+                files.clear(); files.shrink_to_fit();
             }
-            auto name = filefunc::getFileMainNameWithoutPath(f);
-            auto nums = strfunc::findNumbers<int>(name);
-            if (!nums.empty())
-            {
-                max_num = (std::max)(max_num, nums[0]);
-            }
-        }
-        if (mixed_image_formats)
-        {
-            LOG("Texture group {} mixes PNG and WebP files; use one image format per group\n", info_.path);
-            return;
-        }
-        if (!image_ext.empty())
-        {
-            info_.ext_ = "." + image_ext;
-            files.clear(); files.shrink_to_fit();
-        }
-        count_ = (std::max)(0, max_num + 1);
+            count_ = (std::max)(0, max_num + 1);
+#endif
         }
         {
             if (info_.zip.opened())
@@ -245,11 +296,12 @@ void TextureManager::unloadGroup(const std::string& path)
     for (auto& kv : g.wrappers_)
     {
         auto* w = kv.second;
-        if (w) { w->unload(); delete w; }
+        if (w) { w->unload(); w->~TextureWarpper(); std::free(w); }
     }
     g.wrappers_.clear();
-    g.index_kind_ = 0;
-    g.inited_ = 0;
+    // adv_kys: keep count_/index_kind_/ext so a group without index.ka doesn't
+    // have to re-list the directory (vector<string> growth) when reloaded.
+    g.ka_page_base_ = 0xFFFFFFFFu;
 }
 
 TextureManager::~TextureManager()
@@ -258,7 +310,7 @@ TextureManager::~TextureManager()
     {
         for (auto& kv : m.second.wrappers_)
         {
-            delete kv.second;
+            kv.second->~TextureWarpper(); std::free(kv.second);
         }
     }
 }
@@ -268,13 +320,17 @@ TextureWarpper* TextureGroup::getWrapper(int idx)
     if (idx < 0 || idx >= count_) return nullptr;
     auto it = wrappers_.find(idx);
     if (it != wrappers_.end()) return it->second;
-    auto* w = new TextureWarpper();
+    // adv_kys: stay in the generic heap so a freed wrapper never strands a
+    // dedicated heap_caps block (largest-free-block starvation).
+    auto* w = (TextureWarpper*)std::malloc(sizeof(TextureWarpper));
+    new (w) TextureWarpper();
     int dx = 0, dy = 0;
     readOffset(idx, dx, dy);
     w->dx = dx;
     w->dy = dy;
     w->group_info_ = &info_;
     w->num_ = idx;
+    w->node_ = this;
     wrappers_[idx] = w;
     return w;
 }
@@ -310,18 +366,25 @@ void TextureGroup::readOffset(int idx, int& dx, int& dy) const
     }
     if (index_kind_ == 1)
     {
-        std::FILE* f = std::fopen((info_.path + "/index.ka").c_str(), "rb");
-        if (!f) return;
-        if (std::fseek(f, (long)idx * 4, SEEK_SET) == 0)
+        uint32_t base = (uint32_t)idx & ~255u;
+        if (ka_page_base_ != base)
         {
-            uint8_t b[4];
-            if (std::fread(b, 1, 4, f) == 4)
+            uint8_t buf[256 * 4];
+            std::FILE* f = std::fopen((info_.path + "/index.ka").c_str(), "rb");
+            if (!f) return;
+            size_t got = 0;
+            if (std::fseek(f, (long)base * 4, SEEK_SET) == 0) got = std::fread(buf, 1, sizeof(buf), f);
+            std::fclose(f);
+            for (size_t i = 0; i + 4 <= got; i += 4)
             {
-                dx = (int16_t)(b[0] | (b[1] << 8));
-                dy = (int16_t)(b[2] | (b[3] << 8));
+                ka_page_[(i / 4) * 2] = (int16_t)(buf[i] | (buf[i + 1] << 8));
+                ka_page_[(i / 4) * 2 + 1] = (int16_t)(buf[i + 2] | (buf[i + 3] << 8));
             }
+            ka_page_base_ = got >= 4 ? base : 0xFFFFFFFFu;
+            if (ka_page_base_ == 0xFFFFFFFFu) return;
         }
-        std::fclose(f);
+        uint32_t off = (uint32_t)idx - base;
+        if (off < 256) { dx = ka_page_[off * 2]; dy = ka_page_[off * 2 + 1]; }
         return;
     }
     // index.txt: small text file
@@ -339,6 +402,36 @@ void TextureGroup::readOffset(int idx, int& dx, int& dy) const
         }
     }
     std::fclose(f);
+}
+
+static uint32_t g_evict_stamp = 0;
+static int g_evict_count = 0;
+
+void TextureGroup::evictFor(int keep_num, uint32_t need_bytes, uint32_t need_largest)
+{
+    int guard = 0;
+    for (int i = 0; i < (int)wrappers_.size(); i++) {}
+    while ((kys_heap_free() < need_bytes || kys_heap_largest() < need_largest) && guard++ < 60)
+    {
+
+        int num_copy = -1;
+        TextureWarpper* victim = nullptr;
+        for (auto& kv : wrappers_)
+        {
+            TextureWarpper* w = kv.second;
+            if (!w || !w->loaded || w->num_ == keep_num) continue;
+            if (!victim || w->last_use < victim->last_use) { victim = w; num_copy = w->num_; }
+        }
+        if (!victim || victim->last_use == 0) break;
+        victim->unload();
+        // keep the wrapper but drop it from the load map so its 88B struct +
+        // hash node are reclaimed too; dx/dy are re-read cheaply on reload.
+        wrappers_.erase(victim->num_);
+        victim->~TextureWarpper();
+        std::free(victim);
+        ++g_evict_stamp;
+
+    }
 }
 
 TextureWarpper* TextureManager::getTexture(const std::string& path, int num)
@@ -377,6 +470,7 @@ TextureGroup* TextureManager::getTextureGroup(const std::string& path)
 void TextureManager::renderTexture(TextureWarpper* tex, int x, int y, const RenderInfo& info, int w, int h)
 {
     if (tex == nullptr) { return; }
+#ifndef ESP_PLATFORM
     auto engine = Engine::getInstance();
     if (!UIRenderer::getInstance()->isExecuting()
         && engine->getRenderTarget() == engine->getMainTexture())
@@ -384,17 +478,39 @@ void TextureManager::renderTexture(TextureWarpper* tex, int x, int y, const Rend
         UIRenderer::getInstance()->drawTexture(tex, x, y, info, w, h);
         return;
     }
+#endif
+    renderTextureImpl(tex, x, y, info, w, h);
+}
+
+void TextureManager::renderTextureImpl(TextureWarpper* tex, int x, int y, const RenderInfo& info, int w, int h)
+{
+    if (tex == nullptr) { return; }
+    auto engine = Engine::getInstance();
+    tex->last_use = ++g_use_stamp;
     tex->load();
-    if (tex->tex[0] == nullptr) { return; }
+    if (tex->tex[0] == nullptr)
+    {
+        // adv_kys: heap exhausted -> evict old textures from this group and retry once
+
+        if (tex->node_) { static_cast<TextureGroup*>(tex->node_)->evictFor(tex->num_, 20000, 5000); }
+        tex->load();
+        if (tex->tex[0] == nullptr) { return; }
+    }
     int rw = w;
     int rh = h;
+#ifdef ESP_PLATFORM
+    extern int g_scene_zoom2;
+    const float z2 = g_scene_zoom2 ? 2.0f : 1.0f;
+#else
+    const float z2 = 1.0f;
+#endif
     if (rw < 0)
     {
-        rw = int(tex->w * info.zoom_x);
+        rw = int(tex->w * info.zoom_x * z2);
     }
     if (rh < 0)
     {
-        rh = int(tex->h * info.zoom_y);
+        rh = int(tex->h * info.zoom_y * z2);
     }
     size_t i = 0;
     if (tex->count > 1)

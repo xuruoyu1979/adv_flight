@@ -27,8 +27,9 @@ KyTexture* tex_create(int logical_w, int logical_h, bool is_target)
     t->h = logical_h;
     t->pw = std::max(1, (int)std::lround(logical_w * g_scale));
     t->ph = std::max(1, (int)std::lround(logical_h * g_scale));
-    t->rgb = (uint8_t*)kys_alloc((size_t)t->pw * t->ph);
-    if (t->rgb) std::memset(t->rgb, 0, (size_t)t->pw * t->ph);
+    size_t npix = (size_t)t->pw * t->ph;
+    t->rgb = (uint8_t*)std::malloc(npix);
+    if (t->rgb) std::memset(t->rgb, 0, npix);
     t->has_alpha = false;
     t->is_target = is_target;
     if (!t->rgb) {
@@ -43,8 +44,8 @@ KyTexture* tex_create(int logical_w, int logical_h, bool is_target)
 void tex_free(KyTexture* t)
 {
     if (!t) return;
-    kys_free(t->rgb);
-    kys_free(t->a);
+    std::free(t->rgb);
+    std::free(t->a);
     delete t;
 }
 
@@ -174,7 +175,7 @@ SDL_Texture* SDL_CreateTextureFromSurface(SDL_Renderer* renderer, SDL_Surface* s
         for (int x = 0; x < sw; x++) { if (row[x * 4] != 255) { any_alpha = true; break; } }
     }
     if (any_alpha) {
-        t->a = (uint8_t*)kys_alloc((size_t)pw * ph);
+        t->a = (uint8_t*)std::malloc((size_t)pw * ph);
         t->has_alpha = true;
         if (!t->a) { tex_free(t); return nullptr; }
     }

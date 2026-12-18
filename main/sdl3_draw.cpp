@@ -15,6 +15,14 @@ bool SDL_RenderTextureRotated(SDL_Renderer* renderer, SDL_Texture* texture,
     if (!kt || !kt->rgb) return false;
     float dx = 0, dy = 0, dw = (float)g_window.w, dh = (float)g_window.h;
     if (dstrect) { dx = dstrect->x; dy = dstrect->y; dw = dstrect->w; dh = dstrect->h; }
+    // Fast path: unscaled, unrotated 1:1 blit with the whole texture.
+    if (angle == 0.0 && !srcrect && dw > 0 && dh > 0) {
+        int pw = (int)std::lround(dw * g_scale), ph = (int)std::lround(dh * g_scale);
+        if (pw == kt->pw && ph == kt->ph) {
+            int px = (int)std::lround(dx * g_scale), py = (int)std::lround(dy * g_scale);
+            if (draw_blit_1to1(texture, (float)px, (float)py, (float)pw, (float)ph)) return true;
+        }
+    }
     float sx = 0, sy = 0, sw = (float)kt->pw, sh = (float)kt->ph;
     if (srcrect) {
         sx = srcrect->x * g_scale; sy = srcrect->y * g_scale;
@@ -54,13 +62,47 @@ bool SDL_RenderTextureRotated(SDL_Renderer* renderer, SDL_Texture* texture,
     return true;
 }
 
+// Fast path for the 4-vertex / 6-index quad used by Engine::renderTextureLight:
+// axis-aligned, unrotated, texture covering uv (0,0)-(1,1) (or any sub-rect
+// expressed as a uv rectangle), per-vertex colours interpolated bilinearly.
+// Falls back to the generic triangle rasterizer otherwise.
+static bool try_quad_fast(KyTexture* kt, const SDL_Vertex* v, const int* idx)
+{
+    if (!kt || !kt->rgb) return false;
+    const int q[4] = { idx ? idx[0] : 0, idx ? idx[1] : 1, idx ? idx[2] : 2, idx ? idx[3] : 4 };
+    // vertices given as (topleft, topright, bottomright, bottomleft) with indices 0,1,2,2,3,0
+    const SDL_Vertex* a = &v[q[0]]; const SDL_Vertex* b = &v[q[1]];
+    const SDL_Vertex* c = &v[q[2]]; const SDL_Vertex* d = &v[q[3]];
+    if (a->position.x != d->position.x || b->position.x != c->position.x) return false;
+    if (a->position.y != b->position.y || c->position.y != d->position.y) return false;
+    if (!(b->position.x > a->position.x && c->position.y > a->position.y)) return false;
+    KyTexture* dst = g_renderer.target ? g_renderer.target : g_main_target;
+    if (!dst || !dst->rgb) return false;
+    int dx0 = (int)std::lround(a->position.x * g_scale), dy0 = (int)std::lround(a->position.y * g_scale);
+    int dx1 = (int)std::lround(b->position.x * g_scale), dy1 = (int)std::lround(c->position.y * g_scale);
+    int dw = dx1 - dx0, dh = dy1 - dy0;
+    if (dw <= 0 || dh <= 0) return true;
+    float sx0 = a->tex_coord.x * kt->pw, sy0 = a->tex_coord.y * kt->ph;
+    float sx1 = b->tex_coord.x * kt->pw, sy1 = c->tex_coord.y * kt->ph;
+    float col[4][4];
+    const SDL_Vertex* vs[4] = { a, b, c, d };
+    for (int i = 0; i < 4; i++)
+    {
+        col[i][0] = vs[i]->color.r; col[i][1] = vs[i]->color.g;
+        col[i][2] = vs[i]->color.b; col[i][3] = vs[i]->color.a;
+    }
+    blit_scaled_light_tv(kt, dx0, dy0, dw, dh, sx0, sy0, sx1, sy1, col, kt->blend);
+    return true;
+}
+
 bool SDL_RenderGeometry(SDL_Renderer* renderer, SDL_Texture* texture,
                         const SDL_Vertex* vertices, int num_vertices,
                         const int* indices, int num_indices)
 {
-    (void)renderer; (void)num_vertices;
+    (void)renderer;
     if (!vertices || num_indices <= 0) return false;
     KyTexture* kt = KTX(texture);
+    if (num_vertices == 4 && num_indices == 6 && try_quad_fast(kt, vertices, indices)) return true;
     float tr = kt ? kt->rmod / 255.0f : 1.0f;
     float tg = kt ? kt->gmod / 255.0f : 1.0f;
     float tb = kt ? kt->bmod / 255.0f : 1.0f;
@@ -103,3 +145,84 @@ bool SDL_RenderReadPixels_stub(SDL_Renderer* r, const SDL_Rect* rect) { (void)r;
 bool SDL_SetRenderVSync(SDL_Renderer* r, int vsync) { (void)r; (void)vsync; return true; }
 bool SDL_RenderPresent_dummy(void) { return true; }
 bool SDL_GetRenderVSync(SDL_Renderer* r, int* vsync) { (void)r; if (vsync) *vsync = 1; return true; }
+
+// Pixel-exact fast path for the very common "1:1 blit of a texture onto a
+// target" case (SubScene tiles, UI icons, etc.). Integer math, no trig, no
+// per-pixel float scale factors.
+bool draw_blit_1to1(SDL_Texture* ktx, float dx, float dy, float dw, float dh)
+{
+    (void)dw; (void)dh;
+    KyTexture* kt = KTX(ktx);
+    if (!kt || !kt->rgb) return false;
+    KyTexture* dst = g_renderer.target ? g_renderer.target : g_main_target;
+    if (!dst || !dst->rgb) return false;
+    int sw = kt->pw, sh = kt->ph;
+    if (sw <= 0 || sh <= 0) return false;
+    int x0 = (int)std::lround(dx), y0 = (int)std::lround(dy);
+    int x1 = x0 + sw, y1 = y0 + sh;
+    int cx0 = x0 < 0 ? 0 : x0, cy0 = y0 < 0 ? 0 : y0;
+    int cx1 = x1 > dst->pw ? dst->pw : x1, cy1 = y1 > dst->ph ? dst->ph : y1;
+    if (cx1 <= cx0 || cy1 <= cy0) return true;
+    const uint8_t* srow_base = kt->rgb + (size_t)(cy0 - y0) * sw + (cx0 - x0);
+    uint8_t* drow_base = dst->rgb + (size_t)cy0 * dst->pw + cx0;
+    const int w = cx1 - cx0, h = cy1 - cy0;
+    const uint8_t* arow_base = (kt->has_alpha && kt->a) ? kt->a + (size_t)(cy0 - y0) * sw + (cx0 - x0) : nullptr;
+    const uint32_t blend = kt->blend;
+    if (blend == SDL_BLENDMODE_NONE) {
+        for (int yy = 0; yy < h; yy++) {
+            const uint8_t* s = srow_base + (size_t)yy * sw;
+            uint8_t* d = drow_base + (size_t)yy * dst->pw;
+            if (arow_base) {
+                const uint8_t* a = arow_base + (size_t)yy * sw;
+                for (int xx = 0; xx < w; xx++) if (a[xx] >= 255) d[xx] = s[xx];
+            } else {
+                std::memcpy(d, s, (size_t)w);
+            }
+        }
+        return true;
+    }
+    const int rmod = kt->rmod, gmod = kt->gmod, bmod = kt->bmod, amod = kt->amod;
+    for (int yy = 0; yy < h; yy++) {
+        const uint8_t* s = srow_base + (size_t)yy * sw;
+        uint8_t* d = drow_base + (size_t)yy * dst->pw;
+        if (blend == SDL_BLENDMODE_BLEND) {
+            if (arow_base) {
+                const uint8_t* a = arow_base + (size_t)yy * sw;
+                for (int xx = 0; xx < w; xx++) {
+                    int al = a[xx];
+                    if (al == 0) continue;
+                    al = al * amod / 255;
+                    if (al >= 255) { d[xx] = s[xx]; continue; }
+                    int sr, sg, sb, dr, dg, db; unpack565(s[xx], sr, sg, sb);
+                    if (rmod != 255) sr = sr * rmod / 255;
+                    if (gmod != 255) sg = sg * gmod / 255;
+                    if (bmod != 255) sb = sb * bmod / 255;
+                    unpack565(d[xx], dr, dg, db);
+                    d[xx] = rgb565((sr * al + dr * (255 - al)) / 255,
+                                   (sg * al + dg * (255 - al)) / 255,
+                                   (sb * al + db * (255 - al)) / 255);
+                }
+            } else {
+                if (amod >= 255) {
+                    for (int xx = 0; xx < w; xx++) d[xx] = s[xx];
+                } else {
+                    for (int xx = 0; xx < w; xx++) {
+                        int sr, sg, sb, dr, dg, db; unpack565(s[xx], sr, sg, sb);
+                        unpack565(d[xx], dr, dg, db);
+                        d[xx] = rgb565((sr * amod + dr * (255 - amod)) / 255,
+                                       (sg * amod + dg * (255 - amod)) / 255,
+                                       (sb * amod + db * (255 - amod)) / 255);
+                    }
+                }
+            }
+        } else {
+            for (int xx = 0; xx < w; xx++) {
+                int sr, sg, sb, dr, dg, db; unpack565(s[xx], sr, sg, sb);
+                unpack565(d[xx], dr, dg, db);
+                int nr = dr + sr, ng = dg + sg, nb = db + sb;
+                d[xx] = rgb565(nr > 255 ? 255 : nr, ng > 255 ? 255 : ng, nb > 255 ? 255 : nb);
+            }
+        }
+    }
+    return true;
+}

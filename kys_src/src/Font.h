@@ -37,6 +37,9 @@ private:
     SimpleCC cct2s_;
 
     int renderText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha);
+public:
+    int renderTextPublic(const std::string& text, int size, int x, int y, Color color, uint8_t alpha) { return renderText(text, size, x, y, color, alpha); }
+private:
 
 public:
     static Font* getInstance()
@@ -52,7 +55,7 @@ public:
     void clearBuffer();
     int getBufferSize();
     static int getTextDrawSize(const std::string& text);
-    static float textScale() { return 2.0f; }   // adv_kys: text is scaled up so it is readable on 240x135
+    static float textScale() { return 1.0f; }   // adv_kys: physical 240x135 UI, no text scaling
     void setSimplified(int s) { simplified_ = s; }
     std::string T2S(const std::string& str) { return cct2s_.conv(str); }
 };

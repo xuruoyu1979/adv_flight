@@ -152,8 +152,13 @@ void TitleScene::dealEvent(EngineEvent& e)
             std::free(entered);
         }
 #else
+#ifdef ESP_PLATFORM
+        auto input = std::make_shared<InputBox>("請輸入姓名：", 10);
+        input->setInputPosition(43, 160);
+#else
         auto input = std::make_shared<InputBox>("請輸入姓名：", 30);
         input->setInputPosition(350, 300);
+#endif
         input->setActionButtons(true);
         input->setText(Save::getInstance()->getRole(0)->Name);
         input->run();
@@ -168,7 +173,11 @@ void TitleScene::dealEvent(EngineEvent& e)
             auto random_role = std::make_shared<RandomRole>();
             random_role->setRole(Save::getInstance()->getRole(0));
             random_role->setRoleName(name);
+#ifdef ESP_PLATFORM
+            int rr = random_role->runAtPosition(0, 0);
+#else
             int rr = random_role->runAtPosition(300, 0);
+#endif
             LOG("[kys] after RandomRole: {} free={} largest={}\n", rr, kys_heap_free(), kys_heap_largest());
             if (rr == 0)
             {

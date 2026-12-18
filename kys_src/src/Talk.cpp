@@ -5,50 +5,64 @@
 #include "TextureManager.h"
 #include <string>
 
+// adv_kys: Cardputer ADV 240x135 screen. Logical UI space is 1280x720
+// (g_scale = 0.1875 => 240x135 physical pixels). FONT10 glyphs are a fixed
+// 10 physical px tall (advance 10px, 5px for ASCII), so a line is
+// 10/0.1875 ≈ 53.3 logical units and the dialog box uses physical-pixel-sized
+// coordinates converted to logical ones.
+
+static constexpr int PHYS_W = 240;
+static constexpr int PHYS_H = 135;
+static constexpr int LINE_PHYS = 11;     // 10px glyph + 1px gap
+
 void Talk::draw()
 {
-    int w = Engine::getInstance()->getUIWidth();
-    int h = Engine::getInstance()->getUIHeight();
-
-    if (!content_.empty())
+    if (content_.empty())
     {
-        constexpr int dialog_width = 530;
-        constexpr int portrait_width = 200;
-        constexpr int dialog_margin = 20;
-        int max_dialog_x = std::max(dialog_margin, w - dialog_width - dialog_margin);
-        int left_dialog_x = GameUtil::clamp(w / 2 - 390, dialog_margin, max_dialog_x);
-        int right_dialog_x = GameUtil::clamp(w / 2 - 140, dialog_margin, max_dialog_x);
-        x_ = left_dialog_x;
-        int x_text = x_ + 25;
-        if (head_id_ >= 0)
-        {
-            if (head_style_ == 0)
-            {
-                x_ = left_dialog_x;
-                TextureManager::getInstance()->renderTexture("head", head_id_, std::max(0, x_ - portrait_width), y_ + 50);
-                x_text = x_ + 25;
-            }
-            else
-            {
-                x_ = right_dialog_x;
-                x_text = x_ + 25;
-                TextureManager::getInstance()->renderTexture("head", head_id_, std::min(w - portrait_width, x_ + dialog_width + 50), y_ + 50);
-            }
-        }
-        Engine::getInstance()->fillColor({ 0, 0, 0, 160 }, x_, y_ + 65, dialog_width, 150);
-        int end_line = current_line_ + height_;
-        if (end_line > content_lines_.size()) { end_line = content_lines_.size(); }
-        for (int i = current_line_; i < end_line; i++)
-        {
-            Font::getInstance()->draw(content_lines_[i], 24, x_text, y_ + 75 + 34 * (i - current_line_), { 255, 255, 255, 255 });
-        }
+        return;
+    }
+    // adv_kys: PAL-style dialog on the physical 240x135 screen. Coordinates
+    // below are physical px; converted to logical (1280x720) for the drawing
+    // layer, which maps logical -> physical with g_ui_scale.
+    extern float g_ui_scale;
+    const float gs = g_ui_scale > 0 ? g_ui_scale : 1.0f;
+    auto L = [gs](int v) { return (int)std::lround(v / gs); };
+    const int box_h = 3 * LINE_PHYS + 3;
+    const int box_w = PHYS_W - 4;
+    const int box_x = 2;
+    const int box_y = PHYS_H - box_h - 2;
+    x_ = L(box_x);
+    int x_text = box_x + 2;
+    int y_text = box_y + 1;
+    if (head_id_ >= 0)
+    {
+        // PAL puts the portrait at the bottom-right corner
+        const int head_size = 42;
+        int hx = PHYS_W - head_size - 1;
+        int hy = PHYS_H - head_size - 1;
+        TextureManager::getInstance()->renderTexture("head", head_id_, L(hx), L(hy), {}, L(head_size), L(head_size));
+    }
+    Engine::getInstance()->fillColor({ 0, 0, 0, 150 }, L(box_x), L(box_y), L(box_w), L(box_h));
+    int end_line = current_line_ + height_;
+    if (end_line > line_count_) { end_line = line_count_; }
+    for (int i = current_line_; i < end_line; i++)
+    {
+        int ly = y_text + (i - current_line_) * LINE_PHYS;
+        Font::getInstance()->draw(content_lines_[i], 10, L(x_text), L(ly), { 255, 255, 255, 255 });
+    }
+    // paging marker (PAL has a small triangle when more pages follow)
+    if (current_line_ + height_ < line_count_)
+    {
+        Engine::getInstance()->fillColor({ 255, 255, 255, 255 }, L(box_x + box_w - 8), L(box_y + box_h - 5), L(4), L(1));
+        Engine::getInstance()->fillColor({ 255, 255, 255, 255 }, L(box_x + box_w - 7), L(box_y + box_h - 4), L(2), L(1));
+        Engine::getInstance()->fillColor({ 255, 255, 255, 255 }, L(box_x + box_w - 6), L(box_y + box_h - 3), L(1), L(1));
     }
 }
 
 void Talk::onPressedOK()
 {
     Engine::getInstance()->setInterValControllerPress(200);
-    if (current_line_ + height_ >= content_lines_.size())
+    if (current_line_ + height_ >= line_count_)
     {
         setExit(true);
     }
@@ -62,37 +76,41 @@ void Talk::onPressedOK()
 
 void Talk::onEntrance()
 {
-    int w = Engine::getInstance()->getPresentWidth();
-    //width_ = (w - 400) / 12;    // 每行宽度
-    content_lines_.clear();
+    // FONT10: a CJK glyph is 10 physical px wide = 53.3 logical units, an
+    // ASCII glyph is ~5.3 logical units. Wrap at 232 physical px per line.
+    const int max_phys_w = PHYS_W - 6;
+    line_count_ = 0;
     current_line_ = 0;
     int i = 0;
-    while (i < content_.size())
+    const int n = (int)content_.size();
+    while (i < n)
     {
-        int len = 0;
-        //计算英文个数
-        int eng_count = 0;
+        int cur_phys = 0;
         int j = i;
-        for (; j < content_.size();)
+        while (j < n)
         {
-            if (uint8_t(content_.at(j)) > 128)
+            uint8_t c = (uint8_t)content_[j];
+            int adv;
+            int step;
+            if (c == '\n') { step = 1; adv = 0; }
+            else if (c < 0x80) { step = 1; adv = 5; }
+            else if (c >= 0xf0) { step = 4; adv = 10; }
+            else if (c >= 0xe0) { step = 3; adv = 10; }
+            else if (c >= 0xc0) { step = 2; adv = 10; }
+            else { step = 1; adv = 5; }
+            if (c == '\n')
             {
-                j += 3;
-                len += 2;
-            }
-            else
-            {
-                eng_count++;
                 j++;
-                len += 1;
-            }
-            if (len >= width_)
-            {
                 break;
             }
+            if (cur_phys + adv > max_phys_w && j > i) { break; }
+            cur_phys += adv;
+            j += step;
+            if (j > n) j = n;
         }
-        auto line = content_.substr(i, j - i);
-        content_lines_.push_back(line);
+        std::string line = content_.substr(i, j - i);
+        if (!line.empty() && line.back() == '\n') { line.pop_back(); }
+        if (line_count_ < kMaxLines) content_lines_[line_count_++] = line;
         i = j;
     }
 }

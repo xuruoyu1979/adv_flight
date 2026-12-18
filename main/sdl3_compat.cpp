@@ -27,20 +27,23 @@ static uint64_t g_start_us = 0;
 
 void set_error(const char* msg) { std::snprintf(g_error, sizeof(g_error), "%s", msg ? msg : ""); }
 
-// 8-bit indexed (RGB332) framebuffer and textures: half the RAM of RGB565.
-// The panel output path expands the index through a 256-entry palette table.
+// 8-bit indexed framebuffer/textures with a 256-colour palette (PAL-style):
+// indices 0..215 = 6x6x6 RGB cube, 216..255 = 40-step greyscale ramp.
+// This keeps the 1 byte/pixel memory of RGB332 but gives far better colour
+// fidelity (the old 3-3-2 cube crushed olive greens into yellow etc).
+static const uint8_t kCubeLvl[6] = { 0, 51, 102, 153, 204, 255 };
+static inline int cube_idx(int v) { return v < 26 ? 0 : (v < 77 ? 1 : (v < 128 ? 2 : (v < 179 ? 3 : (v < 230 ? 4 : 5)))); }
 uint8_t rgb565(int r, int g, int b)
 {
     if (r < 0) r = 0; if (r > 255) r = 255;
     if (g < 0) g = 0; if (g > 255) g = 255;
     if (b < 0) b = 0; if (b > 255) b = 255;
-    return (uint8_t)((r & 0xE0) | ((g >> 3) & 0x1C) | (b >> 6));
+    return (uint8_t)(cube_idx(r) * 36 + cube_idx(g) * 6 + cube_idx(b));
 }
 void unpack565(uint8_t c, int& r, int& g, int& b)
 {
-    r = ((c >> 5) & 7) * 255 / 7;
-    g = ((c >> 2) & 7) * 255 / 7;
-    b = (c & 3) * 255 / 3;
+    if (c >= 216) { r = g = b = (c - 216) * 255 / 39; return; }
+    r = kCubeLvl[c / 36]; g = kCubeLvl[(c / 6) % 6]; b = kCubeLvl[c % 6];
 }
 
 static uint64_t now_us()

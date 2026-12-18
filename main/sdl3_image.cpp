@@ -27,17 +27,17 @@ static SDL_Surface* decode_img2(const uint8_t* d, size_t size)
     size_t n = (size_t)pw * ph;
     size_t need = n * (has_a ? 3 : 2);
     if (size < 18 + need) return nullptr;
-    uint8_t* rgb = (uint8_t*)kys_alloc(n);
-    uint8_t* a = has_a ? (uint8_t*)kys_alloc(n) : nullptr;
-    if (!rgb || (has_a && !a)) { kys_free(rgb); kys_free(a); return nullptr; }
+    uint8_t* rgb = (uint8_t*)std::malloc(n);
+    uint8_t* a = has_a ? (uint8_t*)std::malloc(n) : nullptr;
+    if (!rgb || (has_a && !a)) { std::free(rgb); std::free(a); return nullptr; }
     {
-        // RGB565 payload -> 8-bit RGB332
+        // RGB565 payload -> 256-colour palette index
         const uint8_t* src = d + 18;
-        for (size_t i = 0; i < n; i++)
-        {
-            uint16_t c = (uint16_t)(src[i * 2] | (src[i * 2 + 1] << 8));
-            rgb[i] = (uint8_t)(((c >> 8) & 0xE0) | ((c >> 6) & 0x1C) | ((c >> 3) & 0x03));
-        }
+        uint16_t* s565 = (uint16_t*)malloc(n * 2);
+        if (!s565) { std::free(rgb); std::free(a); return nullptr; }
+        std::memcpy(s565, src, n * 2);
+        for (size_t i = 0; i < n; i++) { uint16_t c = s565[i]; int r = ((c >> 11) & 31) * 255 / 31, g = ((c >> 5) & 63) * 255 / 63, b = (c & 31) * 255 / 31; rgb[i] = rgb565(r, g, b); }
+        std::free(s565);
     }
     if (has_a) std::memcpy(a, d + 18 + n * 2, n);
     SDL_Surface* s = new SDL_Surface();
@@ -128,18 +128,23 @@ SDL_Surface* IMG_Load(const char* file)
         if (lw <= 0 || lh <= 0 || pw <= 0 || ph <= 0) { std::fclose(f); return nullptr; }
         size_t n = (size_t)pw * ph;
         uint16_t* src565 = (uint16_t*)std::malloc(n * 2);
-        uint8_t* rgb = (uint8_t*)kys_alloc(n);
-        uint8_t* a = has_a ? (uint8_t*)kys_alloc(n) : nullptr;
+        // adv_kys: small tile payloads go to the generic heap (malloc) instead of
+        // dedicated heap_caps allocations so they pack with the rest of the heap
+        // and don't split a 32KB largest block into shrinking crumbs.
+        uint8_t* rgb = (uint8_t*)std::malloc(n);
+        uint8_t* a = has_a ? (uint8_t*)std::malloc(n) : nullptr;
         bool ok = src565 && rgb && (!has_a || a);
         if (ok) ok = std::fread(src565, 2, n, f) == n;
-        if (ok) { for (size_t i = 0; i < n; i++) { uint16_t c = src565[i]; rgb[i] = (uint8_t)(((c >> 8) & 0xE0) | ((c >> 6) & 0x1C) | ((c >> 3) & 0x03)); } }
+        if (ok) { for (size_t i = 0; i < n; i++) { uint16_t c = src565[i]; int rr = ((c >> 11) & 31) * 255 / 31, gg = ((c >> 5) & 63) * 255 / 63, bb = (c & 31) * 255 / 31; rgb[i] = rgb565(rr, gg, bb); } }
         if (src565) std::free(src565);
         if (ok && has_a) ok = std::fread(a, 1, n, f) == n;
         std::fclose(f);
         if (!ok) {
             size_t pt = 0, pl = 0; kys_pool_info(&pt, &pl);
             if (dbg < 5) { printf("[kys] IMG_Load payload fail %s n=%d pool=%u/%u\n", file, (int)n, (unsigned)pt, (unsigned)pl); dbg++; }
-            kys_free(rgb); kys_free(a); return nullptr;
+            if (rgb) std::free(rgb);
+            if (a) std::free(a);
+            return nullptr;
         }
         // "lazy" surface: w/h = logical size, no pixel buffer (the payload goes
         // straight into the texture in SDL_CreateTextureFromSurface)

@@ -6,6 +6,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+uint64_t kys_ticks_us(void);
 
 enum {
     K_ESC = 1, K_TAB = 2, K_FN = 3, K_CTRL = 4, K_Q = 6, K_SHIFT = 7, K_OPT = 8,

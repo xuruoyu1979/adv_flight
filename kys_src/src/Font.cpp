@@ -15,11 +15,16 @@ Font::Font()
 
 Rect Font::getBoxRect(int textLen, int size, int x, int y)
 {
+    // adv_kys: FONT10 cell is 5 physical px wide per half-width unit, 10 tall.
+    // x,y are logical (1280x720) coordinates; convert the physical box back.
+    (void)size;
+    extern float g_scale;
+    const float gs = g_scale > 0 ? g_scale : 1.0f;
     Rect r;
-    r.x = x - 10;
-    r.y = y - 3;
-    r.w = size * textLen / 2 + 20;
-    r.h = size + 8;
+    r.x = (int)std::lround(x * gs - 2) / gs;
+    r.y = (int)std::lround(y * gs - 1) / gs;
+    r.w = (textLen * 5 + 4) / gs;
+    r.h = 12 / gs;
     return r;
 }
 
@@ -69,9 +74,10 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
             LOG("[kys] FONT10 open failed: {}\n", fp);
         }
     }
-    const float sc = g_scale;
+    // adv_kys: physical coordinate space (240x135) - 1 unit = 1 pixel.
+    const float sc = 1.0f;
     const uint8_t col = rgb565(color.r, color.g, color.b);
-    const int line_h = (int)(10.0f / sc + 0.5f);
+    const int line_h = 10;
     int line = 1;
     int x0 = x;
     int p = 0;
@@ -110,7 +116,7 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
             int py = (int)std::lround(y * sc);
             kys_font10_blit(px, py, bm, col, alpha);
         }
-        x += (int)(adv / sc + 0.5f);
+        x += adv;
     }
     return line;
 }
@@ -124,7 +130,7 @@ void Font::executeDrawCalls()
 
 void Font::drawWithBox(const std::string& text, int size, int x, int y, Color color, uint8_t alpha, uint8_t alpha_box)
 {
-    auto r = getBoxRect(getTextDrawSize(text), (int)(size * textScale()), x, y);
+    auto r = getBoxRect(getTextDrawSize(text), size, x, y);
     // adv_kys: title/126 is a full-screen 240x135 RGBA panel (97 KB) - too big
     // to keep in RAM; draw a light paper-coloured box instead (the default
     // text colour is dark, so the box has to be light).

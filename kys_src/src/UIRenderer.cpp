@@ -4,15 +4,35 @@
 #include "GameUtil.h"
 #include <algorithm>
 #include <type_traits>
+extern float g_ui_scale;
 
 void UIRenderer::drawText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha)
 {
+#ifdef ESP_PLATFORM
+    // adv_kys: no deferred command queue on the small-RAM target - draw now
+    // (PAL draws straight into the framebuffer). Coordinates are logical
+    // 1280x720, converted to physical 240x135 here.
+    extern float g_ui_scale;
+    Font::getInstance()->renderTextPublic(text, std::max(1, int(size * g_ui_scale)), int(x * g_ui_scale), int(y * g_ui_scale), color, alpha);
+    return;
+#else
     commands_.emplace_back(TextCommand{ text, (int16_t)size, (int16_t)x, (int16_t)y, color, alpha });
+#endif
 }
 
 void UIRenderer::fillColor(Color color, int x, int y, int w, int h, BlendMode blend)
 {
+#ifdef ESP_PLATFORM
+    {
+        bool prev = executing_;
+        executing_ = true;
+        Engine::getInstance()->fillColor(color, x, y, w, h, blend);
+        executing_ = prev;
+    }
+    return;
+#else
     commands_.emplace_back(FillCommand{ color, (int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h, blend });
+#endif
 }
 
 void UIRenderer::drawTexture(TextureWarpper* texture, int x, int y,
@@ -22,6 +42,10 @@ void UIRenderer::drawTexture(TextureWarpper* texture, int x, int y,
     {
         return;
     }
+#ifdef ESP_PLATFORM
+    TextureManager::getInstance()->renderTextureDirect(texture, x, y, info, w, h);
+    return;
+#endif
     TextureExtra* ex = nullptr;
     if (!info.color_v.empty() || !info.brightness_v.empty())
     {
@@ -39,12 +63,22 @@ void UIRenderer::drawTexture(Texture* texture, const Rect& rect, Color color)
     {
         return;
     }
+#ifdef ESP_PLATFORM
+    Engine::getInstance()->setColor(texture, color);
+    Rect r = rect;
+    Engine::getInstance()->renderTexture(texture, nullptr, &r);
+    return;
+#endif
     commands_.emplace_back(RawTextureCommand{ texture, rect, color });
 }
 
 
 void UIRenderer::execute()
 {
+#ifdef ESP_PLATFORM
+    commands_.clear();
+    return;
+#endif
     executing_ = true;
     auto engine = Engine::getInstance();
     int px, py, pw, ph;
@@ -59,8 +93,10 @@ void UIRenderer::execute()
         return;
     }
 
-    float sx = float(pw) / ui_w;
-    float sy = float(ph) / ui_h;
+    // adv_kys: on ESP the UI space IS the physical screen (setUISize(240,135)),
+    // so there is no scaling any more (PAL 1:1 model).
+    float sx = g_ui_scale;
+    float sy = g_ui_scale;
 
     for (auto& command : commands_)
     {
@@ -69,9 +105,7 @@ void UIRenderer::execute()
             using T = std::decay_t<decltype(draw)>;
             if constexpr (std::is_same_v<T, TextCommand>)
             {
-                // adv_kys: 1280x720 UI fonts shrink to 0.1875x on the 240x135 panel;
-                // scale text up so it stays readable.
-                Font::getInstance()->renderText(draw.text, std::max(1, int(draw.size * sx * Font::textScale())),
+                Font::getInstance()->renderText(draw.text, std::max(1, int(draw.size * sx)),
                     px + int(draw.x * sx), py + int(draw.y * sy), draw.color, draw.alpha);
             }
             else if constexpr (std::is_same_v<T, FillCommand>)

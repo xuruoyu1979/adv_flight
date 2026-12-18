@@ -304,6 +304,11 @@ private:
 
     Texture* ensureAssist(const std::string& name)
     {
+#ifdef ESP_PLATFORM
+        // adv_kys: no offscreen "scene" canvas on the small-RAM target - scenes
+        // draw straight into the physical main framebuffer (PAL 1:1 model).
+        if (name == "scene") return tex_;
+#endif
         auto it = pending_assist_.find(name);
         if (it == pending_assist_.end()) return tex_map_[name];
         int w = it->second.first, h = it->second.second;
@@ -350,6 +355,8 @@ public:
         ui_h_ = h;
         base_ui_w_ = w;
         base_ui_h_ = h;
+        extern float g_ui_scale;
+        g_ui_scale = 240.0f / (float)w;
     }
 
     void getUISize(int& w, int& h) const
@@ -399,6 +406,10 @@ public:
 
     void getAssistTextureSize(const std::string& name, int& w, int& h)
     {
+#ifdef ESP_PLATFORM
+        // adv_kys: the scene "texture" is the physical screen itself
+        if (name == "scene") { w = ui_w_; h = ui_h_; return; }
+#endif
         auto it = pending_assist_.find(name);
         if (it != pending_assist_.end()) { w = it->second.first; h = it->second.second; return; }
         getTextureSize(tex_map_[name], w, h);

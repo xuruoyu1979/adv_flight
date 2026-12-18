@@ -29,11 +29,13 @@ struct TextureWarpper
     bool loaded = false;
     int count = 1;
     int prev_show;
+    uint32_t last_use = 0;       // adv_kys: LRU stamp for eviction
     void setTex(Texture* t);
     Texture* getTexture(int i = 0) { return tex[i]; }
 
     GroupInfo* group_info_ = nullptr;
     int num_ = -1;
+    void* node_ = nullptr;         // owning TextureGroup (for eviction)
 
     void load();
     void unload();
@@ -56,7 +58,12 @@ public:
     int index_kind_ = 0;                 // 0 none, 1 index.ka, 2 index.txt (read on demand from SD)
     int inited_ = 0;
     GroupInfo info_;
+    // adv_kys: small page cache over index.ka so per-wrapper offset lookups
+    // don't reopen/fseek the file on SD every time.
+    mutable uint32_t ka_page_base_ = 0xFFFFFFFFu;   // entry index of page start
+    mutable int16_t ka_page_[256 * 2];              // 256 (dx,dy) pairs = 1 KB
     TextureWarpper* getWrapper(int idx);
+    void evictFor(int keep_num, uint32_t need_bytes, uint32_t need_largest = 0);
     std::string getFileContent(const std::string& filename);
     int getTextureCount() const { return count_; }
     void readOffset(int idx, int& dx, int& dy) const;
@@ -99,6 +106,10 @@ public:
 
 public:
     void renderTexture(TextureWarpper* tex, int x, int y, const RenderInfo& info = {}, int w = -1, int h = -1);
+    void renderTextureDirect(TextureWarpper* tex, int x, int y, const RenderInfo& info = {}, int w = -1, int h = -1) { renderTextureImpl(tex, x, y, info, w, h); }
+private:
+    void renderTextureImpl(TextureWarpper* tex, int x, int y, const RenderInfo& info, int w, int h);
+public:
     void renderTexture(const std::string& path, int num, int x, int y, const RenderInfo& info = {}, int w = -1, int h = -1)
     {
         renderTexture(getTexture(path, num), x, y, info, w, h);

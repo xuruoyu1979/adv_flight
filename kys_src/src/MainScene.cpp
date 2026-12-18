@@ -80,7 +80,14 @@ void MainScene::draw()
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, -1, -1);
 
     //新的画地面方法
+#ifdef ESP_PLATFORM
+    // adv_kys: skip the "temp" whole-ground pre-render pass on the small-RAM
+    // target (its 240x135 target costs 32 KB mid-frame; draw ground tiles
+    // directly instead).
+    if (false)
+#else
     if (TextureManager::getInstance()->getTextureGroup("mmap-earth")->getTextureCount() > 0)
+#endif
     {
         const int earth_size = TILE_W * 480 * 2;
         auto pe = getWalkingPositionOnRender(0, 0);
@@ -129,7 +136,14 @@ void MainScene::draw()
             if (!isOutLine(ix, iy))
             {
                 //共分3层，地面，表面，建筑，主角包括在建筑中
+#ifdef ESP_PLATFORM
+                // adv_kys: ground layers are drawn per-tile (see the "temp" pass
+                // being disabled above): skip the mmap-earth group probe, the
+                // group isn't used on this target.
+                if (true)
+#else
                 if (TextureManager::getInstance()->getTextureGroup("mmap-earth")->getTextureCount() == 0)
+#endif
                 {
                     //调试模式下不画出地面，图的数量太多占用CPU很大--取消
                     if (auto* et = mmapTex(0, ix, iy))

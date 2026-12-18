@@ -80,6 +80,17 @@ DayNightLighting DayNightSystem::getLighting() const
 
 DayNightLighting DayNightSystem::getLighting(float time) const
 {
+    if (force_day_)
+    {
+        DayNightLighting d;
+        d.ambient_color = { 255, 255, 255, 255 };
+        d.sky_zenith = { 54, 107, 169, 255 };
+        d.sky_mid = { 104, 157, 204, 255 };
+        d.sky_horizon = { 176, 208, 228, 255 };
+        d.sun_inner = { 255, 246, 180, 205 };
+        d.sun_outer = { 255, 255, 220, 16 };
+        return d;
+    }
     float sun_height = std::sin((time - 0.25f) * 2.0f * float(M_PI));
     float daylight = smoothStep(-0.14f, 0.22f, sun_height);
     float twilight = std::exp(-sun_height * sun_height * 18.0f) * (1.0f - daylight * 0.55f);

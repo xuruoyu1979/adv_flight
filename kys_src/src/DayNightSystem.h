@@ -34,5 +34,9 @@ private:
     static Color mixColor(Color from, Color to, float factor);
     static float smoothStep(float edge0, float edge1, float value);
     float time_of_day_ = -1.0f;
+    // adv_kys: the per-frame lantern/radial lighting pass needs an extra
+    // full-screen texture + vector mesh; we force neutral (full daylight)
+    // ambient on the small-RAM target and skip that pass.
+    bool force_day_ = true;
     uint64_t previous_ticks_ = 0;
 };

@@ -1,5 +1,8 @@
 ﻿#include "Engine.h"
+
 extern "C" { uint32_t kys_heap_free(void); uint32_t kys_heap_largest(void); }
+float g_ui_scale = 1.0f;
+int g_scene_zoom2 = 0;
 
 #include "GameEventQueue.h"
 #include "GameUtil.h"
@@ -281,7 +284,8 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     { LOG("[kys] Engine::init before maintex: free={} largest={}\n", kys_heap_free(), kys_heap_largest()); }
     createMainTexture(SDL_PixelFormat(0), TEXTUREACCESS_TARGET, ui_w_, ui_h_);
     { LOG("[kys] Engine::init after maintex: free={} largest={}\n", kys_heap_free(), kys_heap_largest()); }
-    square_ = createRectTexture(100, 100, 0);
+    // adv_kys: tiny gradient rect texture (was 100x100 -> 10 KB + a 40 KB surface)
+    square_ = createRectTexture(16, 16, 0);
 
     std::print("maximum width and height are: {}, {}\n", max_x_, max_y_);
     return 0;
@@ -1047,6 +1051,9 @@ void Engine::fillColor(Color color, int x, int y, int w, int h, BlendMode blend)
 
 void Engine::renderMainTextureToWindow()
 {
+#ifdef ESP_PLATFORM
+    return;   // adv_kys: main texture is the physical framebuffer itself
+#endif
     resetRenderTarget();
     renderTexture(tex_);
 }
@@ -1069,6 +1076,9 @@ void Engine::createRenderedTexture(const std::string& name, int w, int h)
 
 void Engine::renderTextureToMain(const std::string& name)
 {
+#ifdef ESP_PLATFORM
+    if (name == "scene") { return; }   // scene already drew into the main target
+#endif
     setRenderTarget(tex_);
     renderTexture(ensureAssist(name), nullptr, nullptr);
     //setRenderTarget(tex_);

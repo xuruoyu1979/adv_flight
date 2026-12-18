@@ -204,11 +204,12 @@ SDL_Surface* TTF_RenderText_Blended(TTF_Font* font, const char* text, size_t len
 struct Font10State
 {
     std::FILE* fp = nullptr;
-    std::FILE* idxfp = nullptr;
     uint32_t glyph_count = 0;
     uint8_t ascent = 9, descent = 1;
+    uint16_t* cps = nullptr;      // sorted codepoint index (glyph_count entries)
     struct Entry { uint32_t cp = 0; uint8_t adv = 0; uint8_t bm[13]; uint32_t age = 0; };
-    Entry cache[64];
+    static const int kCache = 160;
+    Entry cache[kCache];
     uint32_t clock = 0;
 };
 static Font10State g_f10;
@@ -222,30 +223,42 @@ extern "C" bool kys_font10_open(const char* path)
     if (!fp) return false;
     uint8_t hdr[32];
     if (std::fread(hdr, 1, 32, fp) != 32 || std::memcmp(hdr, "FONT10\0\0", 8) != 0) { std::fclose(fp); return false; }
-    g_f10.glyph_count = rd32(hdr + 12);
+    uint32_t cnt = rd32(hdr + 12);
+    g_f10.glyph_count = cnt;
     g_f10.ascent = hdr[22];
     g_f10.descent = hdr[23];
+    g_f10.cps = (uint16_t*)std::malloc(cnt * 2);
+    if (!g_f10.cps) { std::fclose(fp); return false; }
+    // read the sorted codepoint index sequentially (records are fixed 16 bytes)
+    {
+        uint8_t rec[16];
+        for (uint32_t i = 0; i < cnt; i++)
+        {
+            if (std::fread(rec, 1, 16, fp) != 16) { std::free(g_f10.cps); g_f10.cps = nullptr; std::fclose(fp); return false; }
+            g_f10.cps[i] = (uint16_t)(rec[0] | (rec[1] << 8));
+        }
+    }
     g_f10.fp = fp;
-    std::string ip = path;
-    if (ip.size() > 4 && ip.compare(ip.size() - 4, 4, ".bin") == 0) ip = ip.substr(0, ip.size() - 4);
-    ip += ".idx";
-    g_f10.idxfp = std::fopen(ip.c_str(), "rb");
     return true;
 }
 
 extern "C" bool kys_font10_glyph(uint32_t cp, const uint8_t** bm, int* adv)
 {
-    if (!g_f10.fp || !g_f10.idxfp || cp > 0xFFFF) return false;
-    for (auto& e : g_f10.cache) if (e.cp == cp && e.cp != 0) { e.age = ++g_f10.clock; if (bm) *bm = e.bm; if (adv) *adv = e.adv; return true; }
-    uint8_t b[4];
-    std::fseek(g_f10.idxfp, (long)(cp * 4), SEEK_SET);
-    if (std::fread(b, 1, 4, g_f10.idxfp) != 4) return false;
-    uint32_t off = rd32(b);
-    if (!off) return false;
+    if (!g_f10.fp || !g_f10.cps || cp > 0xFFFF) return false;
+    for (auto& e : g_f10.cache) if (e.cp == cp) { e.age = ++g_f10.clock; if (bm) *bm = e.bm; if (adv) *adv = e.adv; return true; }
+    // binary search in the RAM codepoint index
+    uint32_t lo = 0, hi = g_f10.glyph_count;
+    while (lo < hi)
+    {
+        uint32_t mid = (lo + hi) / 2;
+        uint16_t v = g_f10.cps[mid];
+        if (v == cp) { lo = mid; break; }
+        if (v < cp) lo = mid + 1; else hi = mid;
+    }
+    if (lo >= g_f10.glyph_count || g_f10.cps[lo] != cp) return false;
     uint8_t rec[16];
-    std::fseek(g_f10.fp, (long)off, SEEK_SET);
+    std::fseek(g_f10.fp, (long)(32 + lo * 16), SEEK_SET);
     if (std::fread(rec, 1, 16, g_f10.fp) != 16) return false;
-    // evict oldest or free slot
     Font10State::Entry* slot = nullptr;
     for (auto& e : g_f10.cache) if (e.cp == 0) { slot = &e; break; }
     if (!slot) { slot = &g_f10.cache[0]; for (auto& e : g_f10.cache) if (e.age < slot->age) slot = &e; }
