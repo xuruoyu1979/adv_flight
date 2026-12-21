@@ -80,23 +80,50 @@ void SubScene::setID(int id)
 void SubScene::pinSceneTiles()
 {
     if (!submap_info_) return;
-    std::vector<int> nums;
-    auto add = [&](int v) { if (v > 0) { int n = v / 2; if (n > 0) nums.push_back(n); } };
-    for (int y = 0; y < SUBMAP_COORD_COUNT; y++)
+    // adv_kys: PAL-style scene setup. Count how often each tile is used and
+    // preload the most-used ones first (ground + walls dominate every frame)
+    // until the heap reaches a safe reserve; rare tiles keep using the
+    // normal lazy/LRU path.
+    const int N = SUBMAP_COORD_COUNT * SUBMAP_COORD_COUNT;
+    std::vector<std::pair<int, int>> w;   // (-uses, tile id)
     {
-        for (int x = 0; x < SUBMAP_COORD_COUNT; x++)
+        std::vector<std::pair<int, int>> cnt;   // (tile id, uses)
+        auto add = [&](int v, int u) { if (v > 0 && v / 2 > 0) cnt.emplace_back(v / 2, u); };
+        for (int i = 0; i < N; i++)
         {
-            add(submap_info_->Earth(x, y));
-            add(submap_info_->Building(x, y));
-            add(submap_info_->Decoration(x, y));
+            int x = i % SUBMAP_COORD_COUNT, y = i / SUBMAP_COORD_COUNT;
+            add(submap_info_->Earth(x, y), 4);
+            add(submap_info_->Building(x, y), 1);
+            add(submap_info_->Decoration(x, y), 1);
             auto* e = submap_info_->Event(x, y);
-            if (e) { add(e->BeginPic); add(e->EndPic); add(e->CurrentPic); }
+            if (e) { add(e->BeginPic, 1); add(e->EndPic, 1); add(e->CurrentPic, 1); }
+        }
+        std::sort(cnt.begin(), cnt.end());
+        for (size_t i = 0; i < cnt.size(); )
+        {
+            size_t j = i; int id = cnt[i].first, uses = 0;
+            while (j < cnt.size() && cnt[j].first == id) { uses += cnt[j].second; j++; }
+            w.emplace_back(-uses, id);
+            i = j;
         }
     }
-    std::sort(nums.begin(), nums.end());
-    nums.erase(std::unique(nums.begin(), nums.end()), nums.end());
-    int n = TextureManager::getInstance()->pinTextures("smap", nums);
-    LOG("[kys] pinned {} smap tiles (of {} used) free={} largest={}\n", n, (int)nums.size(), kys_heap_free(), kys_heap_largest());
+    std::sort(w.begin(), w.end());
+    TextureGroup* g = TextureManager::getInstance()->getTextureGroup("smap");
+    int n = 0;
+    if (g)
+    {
+        const uint32_t kReserve = 9000;
+        std::vector<int> batch;
+        for (auto& p : w)
+        {
+            if (kys_heap_free() < kReserve || kys_heap_largest() < 3000) break;
+            batch.assign(1, p.second);
+            int got = g->pinList(batch);
+            if (got <= 0) break;
+            n += got;
+        }
+    }
+    LOG("[kys] pinned {} of {} used smap tiles free={} largest={}\n", n, (int)w.size(), kys_heap_free(), kys_heap_largest());
 }
 #endif
 
