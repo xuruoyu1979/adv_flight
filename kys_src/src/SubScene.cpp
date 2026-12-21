@@ -179,8 +179,13 @@ void SubScene::draw()
             height += (submap_info_->BuildingHeight(walk_to_.x, walk_to_.y) - height) * walk_progress_;
         }
         man_pic_ = force_man_pic_ == -1 ? calManPic() : force_man_pic_;
+#ifdef ESP_PLATFORM
+        TextureManager::getInstance()->renderTexture("smap", man_pic_, p.x + x_, p.y + y_ - int(std::lround(height * (TILE_W / 18))),
+            { { 255, 255, 255, 255 }, 255 });
+#else
         TextureManager::getInstance()->renderTexture("smap", man_pic_, p.x + x_, p.y + y_ - int(std::lround(height * (TILE_W / 18))),
             { { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brighness_v });
+#endif
     };
     for (int sum = -view_sum_region_; sum <= view_sum_region_ + 20; sum++)
     {
@@ -237,7 +242,11 @@ void SubScene::draw()
                         }
                         building_colors = wallLanternColors(num, ix, iy, { p.x, p.y - h }, lamp, x_direction);
                     }
+#ifdef ESP_PLATFORM
+                    TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - h, { ambient_color });
+#else
                     TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - h, { { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, building_colors, building_brightness });
+#endif
                 }
                 if (!man_drawn && tile_depth >= man_depth)
                 {
@@ -252,14 +261,22 @@ void SubScene::draw()
                     //map[calBlockTurn(i1, i2, 2)] = s;
                     if (num > 0)
                     {
+#ifdef ESP_PLATFORM
+                        TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - h, { ambient_color });
+#else
                         TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - h, { { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brighness_v });
+#endif
                     }
                 }
                 //装饰
                 num = submap_info_->Decoration(ix, iy) / 2;
                 if (num > 0)
                 {
+#ifdef ESP_PLATFORM
+                    TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - submap_info_->DecorationHeight(ix, iy) * rate, { ambient_color });
+#else
                     TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - submap_info_->DecorationHeight(ix, iy) * rate, { { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brighness_v });
+#endif
                 }
             }
             //k++;
