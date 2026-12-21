@@ -78,6 +78,9 @@ public:
     void setForceBeginEvent(int e) { force_begin_event_ = e; }
 
     void fillEarth();
+#ifdef ESP_PLATFORM
+    void pinSceneTiles();
+#endif
 
     void reDrawEarthTexture();
     void walkScriptStep(int x, int y);

@@ -8,6 +8,15 @@ static uint32_t g_use_stamp = 100;
 #include <cstdio>
 #include <dirent.h>
 #include "sdl3_internal.h"
+static std::string g_smap_dir;   // adv_kys: original DOS submap tile packs (smap<slot>)
+void TextureManagerSetSmapDir(const std::string& d) { g_smap_dir = d; }
+static inline std::string resolveGroup(const std::string& path)
+{
+    if (!g_smap_dir.empty() && path == "smap") { return g_smap_dir; }
+    return path;
+}
+#include <string>
+#include <algorithm>
 struct TextureGroup;
 extern "C" uint32_t kys_heap_free(void);
 extern "C" uint32_t kys_heap_largest(void);
@@ -30,7 +39,7 @@ void TextureWarpper::load()
     {
         // adv_kys: keep a reserve for the frame loop; evict older textures of
         // this group before the allocator runs dry.
-        if (node_)
+        if (node_ && !pinned)
         {
             uint32_t f = kys_heap_free(), l = kys_heap_largest();
             if (l < 4500u || f < 11000u)
@@ -290,7 +299,8 @@ TextureManager::TextureManager()
 
 void TextureManager::unloadGroup(const std::string& path)
 {
-    auto it = getInstance()->map_.find(path);
+    std::string gpath = resolveGroup(path);
+    auto it = getInstance()->map_.find(gpath);
     if (it == getInstance()->map_.end()) return;
     auto& g = it->second;
     for (auto& kv : g.wrappers_)
@@ -313,6 +323,53 @@ TextureManager::~TextureManager()
             kv.second->~TextureWarpper(); std::free(kv.second);
         }
     }
+}
+
+Texture* TextureGroup::pinnedFind(int idx) const
+{
+    size_t lo = 0, hi = pinned_.size();
+    while (lo < hi)
+    {
+        size_t mid = (lo + hi) / 2;
+        if (pinned_[mid].first == idx) return pinned_[mid].second;
+        if (pinned_[mid].first < idx) lo = mid + 1; else hi = mid;
+    }
+    return nullptr;
+}
+
+int TextureGroup::pinList(const std::vector<int>& nums)
+{
+    // adv_kys: PAL-style preload. Decode each used tile once and store a bare
+    // Texture* in a sorted table: no wrapper/hash-node overhead and no
+    // eviction (guarded tiles stay resident for the whole scene).
+    int n = 0;
+    for (int id : nums)
+    {
+        if (id < 0 || id >= count_) continue;
+        if (pinnedFind(id)) { n++; continue; }
+        std::string fn = info_.path + "/" + std::to_string(id) + info_.ext_;
+        Texture* t = Engine::getInstance()->loadImage(fn);
+        if (!t) continue;
+        pinned_.emplace_back(id, t);
+        n++;
+    }
+    std::sort(pinned_.begin(), pinned_.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    return n;
+}
+
+void TextureGroup::unpinAll()
+{
+    for (auto& kv : pinned_)
+    {
+        if (kv.second) Engine::destroyTexture(kv.second);
+    }
+    pinned_.clear();
+    pinned_.shrink_to_fit();
+}
+
+int TextureGroup::pinnedCount() const
+{
+    return (int)pinned_.size();
 }
 
 TextureWarpper* TextureGroup::getWrapper(int idx)
@@ -422,7 +479,7 @@ void TextureGroup::evictFor(int keep_num, uint32_t need_bytes, uint32_t need_lar
         for (auto& kv : wrappers_)
         {
             TextureWarpper* w = kv.second;
-            if (!w || !w->loaded || w->num_ == keep_num) continue;
+            if (!w || !w->loaded || w->num_ == keep_num || w->pinned) continue;
             if (!victim || w->last_use < victim->last_use) { victim = w; num_copy = w->num_; }
         }
         if (!victim || victim->last_use == 0) break;
@@ -439,8 +496,9 @@ void TextureGroup::evictFor(int keep_num, uint32_t need_bytes, uint32_t need_lar
 
 TextureWarpper* TextureManager::getTexture(const std::string& path, int num)
 {
-    auto p = path_ + path;
-    auto& v = getInstance()->map_[path];
+    std::string gpath = resolveGroup(path);
+    auto p = path_ + gpath;
+    auto& v = getInstance()->map_[gpath];
     //纹理组信息
     if (getTextureGroupCount(path) == 0)
     {
@@ -452,22 +510,38 @@ TextureWarpper* TextureManager::getTexture(const std::string& path, int num)
 
 int TextureManager::getTextureGroupCount(const std::string& path)
 {
-    auto& v = getInstance()->map_[path];
+    std::string gpath = resolveGroup(path);
+    auto& v = getInstance()->map_[gpath];
     if (!v.inited_)
     {
-        v.init(path_ + "/" + path, load_from_path_, load_all_);
+        v.init(path_ + "/" + gpath, load_from_path_, load_all_);
     }
     return v.count_;
 }
 
 TextureGroup* TextureManager::getTextureGroup(const std::string& path)
 {
-    auto& v = getInstance()->map_[path];
+    std::string gpath = resolveGroup(path);
+    auto& v = getInstance()->map_[gpath];
     if (!v.inited_)
     {
-        v.init(path_ + "/" + path, load_from_path_, load_all_);
+        v.init(path_ + "/" + gpath, load_from_path_, load_all_);
     }
     return &v;
+}
+
+int TextureManager::pinTextures(const std::string& path, const std::vector<int>& nums)
+{
+    TextureGroup* g = getTextureGroup(path);
+    if (!g || g->count_ <= 0) return 0;
+    return g->pinList(nums);
+}
+
+void TextureManager::unpinTextures(const std::string& path)
+{
+    std::string gpath = resolveGroup(path);
+    auto it = getInstance()->map_.find(gpath);
+    if (it != getInstance()->map_.end()) it->second.unpinAll();
 }
 
 void TextureManager::renderTexture(TextureWarpper* tex, int x, int y, const RenderInfo& info, int w, int h)
@@ -490,13 +564,31 @@ void TextureManager::renderTextureImpl(TextureWarpper* tex, int x, int y, const 
     if (tex == nullptr) { return; }
     auto engine = Engine::getInstance();
     tex->last_use = ++g_use_stamp;
+#ifdef ESP_PLATFORM
+    // adv_kys: pinned (preloaded scene) tile -> direct blit, no load/evict
+    if (tex->node_)
+    {
+        Texture* pt = static_cast<TextureGroup*>(tex->node_)->pinnedFind(tex->num_);
+        if (pt)
+        {
+            extern int g_scene_zoom2;
+            const float z2 = g_scene_zoom2 ? (float)g_scene_zoom2 : 1.0f;
+            int rw2 = w, rh2 = h;
+            float tw = 0, th = 0; SDL_GetTextureSize(pt, &tw, &th);
+            if (rw2 < 0) rw2 = int(tw * info.zoom_x * z2);
+            if (rh2 < 0) rh2 = int(th * info.zoom_y * z2);
+            engine->setColor(pt, { info.c.r, info.c.g, info.c.b, info.alpha });
+            engine->renderTexture(pt, x - tex->dx, y - tex->dy, rw2, rh2, info.angle);
+            return;
+        }
+    }
+#endif
     tex->load();
     if (tex->tex[0] == nullptr)
     {
         // adv_kys: heap exhausted -> evict old textures from this group and retry once
-
-        if (tex->node_) { static_cast<TextureGroup*>(tex->node_)->evictFor(tex->num_, 16000, 6000); }
-        tex->load();
+        if (tex->node_ && !tex->pinned) { static_cast<TextureGroup*>(tex->node_)->evictFor(tex->num_, 16000, 6000); }
+        if (!tex->loaded) tex->load();
         if (tex->tex[0] == nullptr) { return; }
     }
     int rw = w;

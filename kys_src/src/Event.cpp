@@ -118,18 +118,17 @@ bool Event::loadEventData()
     }
 
     //读取事件，全部转为整型 (kdef only exists for the non-cifa event format)
+    // adv_kys: keep only the offset table (4 KB) and read each event's int16
+    // record from SD on demand (the in-RAM vector-of-vectors cost ~266 KB).
     if (filefunc::fileExist(GameUtil::PATH() + "resource/kdef.idx"))
     {
-        auto kdef = GrpIdxFile::getIdxContent(GameUtil::PATH() + "resource/kdef.idx", GameUtil::PATH() + "resource/kdef.grp", &offset, &length);
-        kdef_.resize(length.size());
-        for (int i = 0; i < length.size(); i++)
-        {
-            kdef_[i].resize(length[i] / sizeof(int16_t), -1);
-            for (int k = 0; k < length[i] / sizeof(int16_t); k++)
-            {
-                kdef_[i][k] = *(int16_t*)(kdef.data() + offset[i] + k * 2);
-            }
-        }
+        kdef_grp_path = GameUtil::PATH() + "resource/kdef.grp";
+        std::vector<int> ridx;
+        filefunc::readFileToVector(GameUtil::PATH() + "resource/kdef.idx", ridx);
+        kdef_offs_.clear();
+        kdef_offs_.reserve(ridx.size() + 1);
+        kdef_offs_.push_back(0);
+        for (int i = 0; i < (int)ridx.size(); i++) { kdef_offs_.push_back((uint32_t)ridx[i]); }
     }
 
     //读取离队列表
@@ -166,12 +165,30 @@ std::string Event::getTalkLine(int talk_id)
     return std::string();
 }
 
+std::vector<int> Event::loadKdef(int event_id)
+{
+    std::vector<int> out;
+    if (event_id < 0 || event_id + 1 >= (int)kdef_offs_.size() || kdef_grp_path.empty()) { return out; }
+    uint32_t a = kdef_offs_[event_id], b = kdef_offs_[event_id + 1];
+    if (b <= a) { return out; }
+    uint32_t len = b - a;
+    std::vector<int16_t> buf(len / 2);
+    FILE* fp = std::fopen(kdef_grp_path.c_str(), "rb");
+    if (!fp) { return out; }
+    std::fseek(fp, (long)a, SEEK_SET);
+    size_t got = std::fread(buf.data(), 1, len, fp);
+    std::fclose(fp);
+    out.resize(got / 2);
+    for (size_t k = 0; k < out.size(); k++) { out[k] = buf[k]; }
+    return out;
+}
+
 //返回值为是否成功执行事件
 bool Event::callEvent(int event_id, RunNode* subscene, int supmap_id, int item_id, int event_index, int x, int y)
 {
     bool ret = true;
     if (use_script_ == 0
-        && (event_id <= 0 || event_id >= kdef_.size()))
+        && (event_id <= 0 || event_id + 1 >= (int)kdef_offs_.size()))
     {
         return false;
     }
@@ -237,7 +254,7 @@ bool Event::callEvent(int event_id, RunNode* subscene, int supmap_id, int item_i
     }
     else
     {
-        auto e = kdef_[event_id];
+        auto e = loadKdef(event_id);
         LOG("Event {}: {}\n ", event_id, e);
         e.resize(e.size() + 20, -1);    //后面的是缓冲区，避免出错
         while (i < e.size() && !exit_)

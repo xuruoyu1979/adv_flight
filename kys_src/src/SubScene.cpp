@@ -1,4 +1,8 @@
 ﻿#include "SubScene.h"
+#include "GameUtil.h"
+#include "TextureManager.h"
+#include <cstdio>
+#include <string>
 extern "C" uint32_t kys_heap_free(void);
 extern "C" uint32_t kys_heap_largest(void);
 #include "kys_heap.h"
@@ -52,8 +56,49 @@ void SubScene::setID(int id)
     //submap_info_->ID = submap_id_;    //这句是修正存档中可能存在的错误
     exit_music_ = submap_info_->ExitMusic;
     Audio::getInstance()->playMusic(submap_info_->EntranceMusic);
+#ifdef ESP_PLATFORM
+    // adv_kys: original DOS submap tile packs: smap<slot>
+    extern void TextureManagerSetSmapDir(const std::string& d);
+    {
+        std::string d = "smap" + std::to_string(submap_id_);
+        // only redirect when the per-slot pack exists; otherwise fall back to the merged smap
+        std::string probe = GameUtil::PATH() + "resource/" + d + "/index.ka";
+        FILE* f = std::fopen(probe.c_str(), "rb");
+        if (f) { std::fclose(f); TextureManagerSetSmapDir(d); }
+        else { TextureManagerSetSmapDir("smap"); }
+    }
+#endif
+#ifdef ESP_PLATFORM
+    pinSceneTiles();
+#endif
     LOG("Sub Scene {}, {}\n", submap_id_, submap_info_->Name);
 }
+
+#ifdef ESP_PLATFORM
+// adv_kys: PAL-style scene setup - decode every tile this submap uses ONCE
+// into pinned textures (no LRU thrash / no SD reads per frame).
+void SubScene::pinSceneTiles()
+{
+    if (!submap_info_) return;
+    std::vector<int> nums;
+    auto add = [&](int v) { if (v > 0) { int n = v / 2; if (n > 0) nums.push_back(n); } };
+    for (int y = 0; y < SUBMAP_COORD_COUNT; y++)
+    {
+        for (int x = 0; x < SUBMAP_COORD_COUNT; x++)
+        {
+            add(submap_info_->Earth(x, y));
+            add(submap_info_->Building(x, y));
+            add(submap_info_->Decoration(x, y));
+            auto* e = submap_info_->Event(x, y);
+            if (e) { add(e->BeginPic); add(e->EndPic); add(e->CurrentPic); }
+        }
+    }
+    std::sort(nums.begin(), nums.end());
+    nums.erase(std::unique(nums.begin(), nums.end()), nums.end());
+    int n = TextureManager::getInstance()->pinTextures("smap", nums);
+    LOG("[kys] pinned {} smap tiles (of {} used) free={} largest={}\n", n, (int)nums.size(), kys_heap_free(), kys_heap_largest());
+}
+#endif
 
 void SubScene::draw()
 {
@@ -70,7 +115,6 @@ void SubScene::draw()
 
     //std::map<int, DrawInfo> map;
 
-    { static int dc = 0; if (dc++ < 3) printf("[kys] SS draw start free=%u largest=%u\n", (unsigned)kys_heap_free(), (unsigned)kys_heap_largest()); }
     Engine::getInstance()->setRenderTarget("scene");
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, render_center_x_ * 2, render_center_y_ * 2);
 
@@ -194,9 +238,6 @@ void SubScene::draw()
     {
         for (int i = -view_width_region_; i <= view_width_region_; i++)
         {
-#ifdef ESP_PLATFORM
-            { static int di = 0; if (di++ % 100 == 0) printf("[kys] SS iter %d free=%u largest=%u\n", di, (unsigned)kys_heap_free(), (unsigned)kys_heap_largest()); }
-#endif
             int ix = cull_x + i + (sum / 2);
             int iy = cull_y - i + (sum - sum / 2);
             auto p = getWalkingPositionOnRender(ix, iy, view_x_, view_y_);
@@ -529,6 +570,10 @@ void SubScene::onEntrance()
 
 void SubScene::onExit()
 {
+#ifdef ESP_PLATFORM
+    TextureManager::getInstance()->unpinTextures("smap");
+    LOG("[kys] unpinned smap tiles free={} largest={}\n", kys_heap_free(), kys_heap_largest());
+#endif
     Audio::getInstance()->playMusic(exit_music_);
 }
 

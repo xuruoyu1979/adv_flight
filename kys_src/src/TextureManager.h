@@ -30,6 +30,7 @@ struct TextureWarpper
     int count = 1;
     int prev_show;
     uint32_t last_use = 0;       // adv_kys: LRU stamp for eviction
+    bool pinned = false;         // adv_kys: PAL-style preloaded scene tile (never evicted)
     void setTex(Texture* t);
     Texture* getTexture(int i = 0) { return tex[i]; }
 
@@ -64,6 +65,14 @@ public:
     mutable int16_t ka_page_[256 * 2];              // 256 (dx,dy) pairs = 1 KB
     TextureWarpper* getWrapper(int idx);
     void evictFor(int keep_num, uint32_t need_bytes, uint32_t need_largest = 0);
+    // adv_kys: PAL-style scene pinning - preload a list of texture ids into
+    // memory once (no eviction, no SD reads per frame) and unpin on scene exit.
+    int pinList(const std::vector<int>& nums);
+    void unpinAll();
+    int pinnedCount() const;
+    // adv_kys: compact pinned table (sorted by id): no wrapper/hash overhead
+    std::vector<std::pair<int, Texture*>> pinned_;
+    Texture* pinnedFind(int idx) const;
     std::string getFileContent(const std::string& filename);
     int getTextureCount() const { return count_; }
     void readOffset(int idx, int& dx, int& dy) const;
@@ -118,6 +127,8 @@ public:
     TextureWarpper* getTexture(const std::string& path, int num);
     int getTextureGroupCount(const std::string& path);
     TextureGroup* getTextureGroup(const std::string& path);
+    int pinTextures(const std::string& path, const std::vector<int>& nums);
+    void unpinTextures(const std::string& path);
     void setLoadFromPath(int l) { load_from_path_ = l; }
     void setLoadAll(int l) { load_all_ = l; }
     void unloadGroup(const std::string& path);

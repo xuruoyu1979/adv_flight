@@ -30,6 +30,10 @@ private:
     std::string talk_scratch_;
     int talk_count_ = 0;
     std::vector<std::vector<int>> kdef_;
+    // adv_kys: lazy kdef (offsets into resource/kdef.grp; loaded per event on demand)
+    std::vector<uint32_t> kdef_offs_;
+    std::string kdef_grp_path;
+    std::vector<int> loadKdef(int event_id);
 
 public:
     int talkCount() const { return talk_count_; }

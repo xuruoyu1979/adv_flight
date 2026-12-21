@@ -428,6 +428,7 @@ public:
         uint32_t n = 0;
         if (std::fread(&n, 4, 1, f) != 1) { return false; }
         if (n > 20000) { return false; }
+        long pos0 = std::ftell(f);
         if (data.size() < n) {
             if constexpr (requires { data.reserve(n); }) { LOG("[kys] readRecords n={} size={} need={} free={} largest={}\n", (unsigned)n, (unsigned)sizeof(T), (unsigned)(n*sizeof(T)), (unsigned)kys_heap_free(), (unsigned)kys_heap_largest()); data.reserve(n); }
         }
@@ -440,7 +441,7 @@ public:
                 if (info.type == 0)
                 {
                     int v = 0;
-                    if (std::fread(&v, 4, 1, f) != 1) { return false; }
+                    if (std::fread(&v, 4, 1, f) != 1) { LOG("[kys] readRecords {} n={} int read fail at rec {} ({}) pos={}\n", sizeof(T), (unsigned)n, (unsigned)i, info.name, (long)std::ftell(f)); return false; }
                     if (info.length == 1) { *(int8_t*)((char*)&d + info.offset) = (int8_t)v; }
                     else if (info.length == 2) { *(int16_t*)((char*)&d + info.offset) = (int16_t)v; }
                     else { *(int*)((char*)&d + info.offset) = v; }
@@ -448,9 +449,9 @@ public:
                 else
                 {
                     uint32_t len = 0;
-                    if (std::fread(&len, 4, 1, f) != 1 || len > (1u << 20)) { return false; }
+                    if (std::fread(&len, 4, 1, f) != 1 || len > (1u << 20)) { LOG("[kys] readRecords {} n={} str len fail at rec {} ({}) len={} pos={}\n", sizeof(T), (unsigned)n, (unsigned)i, info.name, (unsigned)len, (long)std::ftell(f)); return false; }
                     std::string s(len, '\0');
-                    if (len && std::fread(s.data(), 1, len, f) != len) { return false; }
+                    if (len && std::fread(s.data(), 1, len, f) != len) { LOG("[kys] readRecords {} n={} str data fail at rec {} ({}) len={}\n", sizeof(T), (unsigned)n, (unsigned)i, info.name, (unsigned)len); return false; }
                     *(std::string*)((char*)&d + info.offset) = std::move(s);
                 }
             }
