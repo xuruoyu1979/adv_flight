@@ -1,4 +1,6 @@
 ﻿#include "SubScene.h"
+extern "C" uint32_t kys_heap_free(void);
+extern "C" uint32_t kys_heap_largest(void);
 #include "kys_heap.h"
 #include "Audio.h"
 #include "BattleScene.h"
@@ -56,7 +58,7 @@ void SubScene::setID(int id)
 void SubScene::draw()
 {
 #ifdef ESP_PLATFORM
-    extern int g_scene_zoom2; g_scene_zoom2 = 1;
+    extern int g_scene_zoom2; g_scene_zoom2 = 4;
 #endif
     Color ambient_color{ 255, 255, 255, 255 };
     //int k = 0;
@@ -68,6 +70,7 @@ void SubScene::draw()
 
     //std::map<int, DrawInfo> map;
 
+    { static int dc = 0; if (dc++ < 3) printf("[kys] SS draw start free=%u largest=%u\n", (unsigned)kys_heap_free(), (unsigned)kys_heap_largest()); }
     Engine::getInstance()->setRenderTarget("scene");
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, render_center_x_ * 2, render_center_y_ * 2);
 
@@ -191,6 +194,9 @@ void SubScene::draw()
     {
         for (int i = -view_width_region_; i <= view_width_region_; i++)
         {
+#ifdef ESP_PLATFORM
+            { static int di = 0; if (di++ % 100 == 0) printf("[kys] SS iter %d free=%u largest=%u\n", di, (unsigned)kys_heap_free(), (unsigned)kys_heap_largest()); }
+#endif
             int ix = cull_x + i + (sum / 2);
             int iy = cull_y - i + (sum - sum / 2);
             auto p = getWalkingPositionOnRender(ix, iy, view_x_, view_y_);

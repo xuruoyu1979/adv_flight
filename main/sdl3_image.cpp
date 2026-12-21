@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
+extern "C" uint32_t kys_heap_free(void);
+extern "C" uint32_t kys_heap_largest(void);
 
 // Set when the last IMG_Load/IMG_Load_IO returned a pre-scaled KYSIMG2 surface:
 // the surface's w/h are the LOGICAL size while its pixels are pw x ph.
@@ -27,19 +29,22 @@ static SDL_Surface* decode_img2(const uint8_t* d, size_t size)
     size_t n = (size_t)pw * ph;
     size_t need = n * (has_a ? 3 : 2);
     if (size < 18 + need) return nullptr;
-    uint8_t* rgb = (uint8_t*)std::malloc(n);
-    uint8_t* a = has_a ? (uint8_t*)std::malloc(n) : nullptr;
-    if (!rgb || (has_a && !a)) { std::free(rgb); std::free(a); return nullptr; }
+    // single block: n palette bytes + optional 1-bit alpha plane
+    size_t asz = has_a ? (n + 7) / 8 : 0;
+    uint8_t* rgb = (uint8_t*)std::malloc(n + asz);
+    uint8_t* a = has_a ? rgb + n : nullptr;
+    if (!rgb) return nullptr;
     {
         // RGB565 payload -> 256-colour palette index
         const uint8_t* src = d + 18;
-        uint16_t* s565 = (uint16_t*)malloc(n * 2);
-        if (!s565) { std::free(rgb); std::free(a); return nullptr; }
-        std::memcpy(s565, src, n * 2);
-        for (size_t i = 0; i < n; i++) { uint16_t c = s565[i]; int r = ((c >> 11) & 31) * 255 / 31, g = ((c >> 5) & 63) * 255 / 63, b = (c & 31) * 255 / 31; rgb[i] = rgb565(r, g, b); }
-        std::free(s565);
+        for (size_t i = 0; i < n; i++) { uint16_t c = (uint16_t)(src[i * 2] | (src[i * 2 + 1] << 8)); int r = ((c >> 11) & 31) * 255 / 31, g = ((c >> 5) & 63) * 255 / 63, b = (c & 31) * 255 / 31; rgb[i] = rgb565(r, g, b); }
     }
-    if (has_a) std::memcpy(a, d + 18 + n * 2, n);
+    if (has_a)
+    {
+        std::memset(a, 0, asz);
+        const uint8_t* src_a = d + 18 + n * 2;
+        for (size_t i = 0; i < n; i++) if (src_a[i] >= 128) a[i >> 3] |= (uint8_t)(1u << (i & 7));
+    }
     SDL_Surface* s = new SDL_Surface();
     std::memset(s, 0, sizeof(SDL_Surface));
     s->format = SDL_PIXELFORMAT_RGBA8888; s->refcount = 1;
@@ -127,23 +132,51 @@ SDL_Surface* IMG_Load(const char* file)
         int has_a = hdr[8] != 0;
         if (lw <= 0 || lh <= 0 || pw <= 0 || ph <= 0) { std::fclose(f); return nullptr; }
         size_t n = (size_t)pw * ph;
-        uint16_t* src565 = (uint16_t*)std::malloc(n * 2);
-        // adv_kys: small tile payloads go to the generic heap (malloc) instead of
-        // dedicated heap_caps allocations so they pack with the rest of the heap
-        // and don't split a 32KB largest block into shrinking crumbs.
-        uint8_t* rgb = (uint8_t*)std::malloc(n);
-        uint8_t* a = has_a ? (uint8_t*)std::malloc(n) : nullptr;
-        bool ok = src565 && rgb && (!has_a || a);
-        if (ok) ok = std::fread(src565, 2, n, f) == n;
-        if (ok) { for (size_t i = 0; i < n; i++) { uint16_t c = src565[i]; int rr = ((c >> 11) & 31) * 255 / 31, gg = ((c >> 5) & 63) * 255 / 63, bb = (c & 31) * 255 / 31; rgb[i] = rgb565(rr, gg, bb); } }
-        if (src565) std::free(src565);
-        if (ok && has_a) ok = std::fread(a, 1, n, f) == n;
+        size_t asz = has_a ? (n + 7) / 8 : 0;
+        uint8_t* rgb = (uint8_t*)std::malloc(n + asz);
+        uint8_t* a = has_a ? rgb + n : nullptr;
+        bool ok = rgb != nullptr;
+        // adv_kys: stream the RGB565 payload through a small stack chunk and
+        // convert to palette indices on the fly (no n*2 temp buffer: large
+        // 0.75-scale tiles could not afford it at low heap).
+        if (ok)
+        {
+            enum { kChunk = 128 };
+            uint8_t buf[kChunk * 2];
+            size_t done = 0;
+            while (done < n)
+            {
+                size_t cnt = n - done; if (cnt > kChunk) cnt = kChunk;
+                if (std::fread(buf, 2, cnt, f) != cnt) { ok = false; break; }
+                for (size_t i = 0; i < cnt; i++)
+                {
+                    uint16_t c = (uint16_t)(buf[i * 2] | (buf[i * 2 + 1] << 8));
+                    int rr = ((c >> 11) & 31) * 255 / 31, gg = ((c >> 5) & 63) * 255 / 63, bb = (c & 31) * 255 / 31;
+                    rgb[done + i] = rgb565(rr, gg, bb);
+                }
+                done += cnt;
+            }
+        }
+        if (ok && has_a)
+        {
+            // read the alpha plane in small chunks and pack it to 1 bit (opaque >= 128)
+            std::memset(a, 0, asz);
+            enum { kAChunk = 256 };
+            uint8_t abuf[kAChunk];
+            size_t done = 0;
+            while (done < n)
+            {
+                size_t cnt = n - done; if (cnt > kAChunk) cnt = kAChunk;
+                if (std::fread(abuf, 1, cnt, f) != cnt) { ok = false; break; }
+                for (size_t i = 0; i < cnt; i++) if (abuf[i] >= 128) a[(done + i) >> 3] |= (uint8_t)(1u << ((done + i) & 7));
+                done += cnt;
+            }
+        }
         std::fclose(f);
         if (!ok) {
             size_t pt = 0, pl = 0; kys_pool_info(&pt, &pl);
-            if (dbg < 5) { printf("[kys] IMG_Load payload fail %s n=%d pool=%u/%u\n", file, (int)n, (unsigned)pt, (unsigned)pl); dbg++; }
+            if (dbg < 20) { printf("[kys] IMG_Load payload fail %s n=%d pool=%u/%u free=%u largest=%u\n", file, (int)n, (unsigned)pt, (unsigned)pl, (unsigned)kys_heap_free(), (unsigned)kys_heap_largest()); dbg++; }
             if (rgb) std::free(rgb);
-            if (a) std::free(a);
             return nullptr;
         }
         // "lazy" surface: w/h = logical size, no pixel buffer (the payload goes

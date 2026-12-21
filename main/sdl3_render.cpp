@@ -44,8 +44,8 @@ KyTexture* tex_create(int logical_w, int logical_h, bool is_target)
 void tex_free(KyTexture* t)
 {
     if (!t) return;
+    // single allocation: rgb + (1-bit alpha plane placed after rgb)
     std::free(t->rgb);
-    std::free(t->a);
     delete t;
 }
 
@@ -175,9 +175,16 @@ SDL_Texture* SDL_CreateTextureFromSurface(SDL_Renderer* renderer, SDL_Surface* s
         for (int x = 0; x < sw; x++) { if (row[x * 4] != 255) { any_alpha = true; break; } }
     }
     if (any_alpha) {
-        t->a = (uint8_t*)std::malloc((size_t)pw * ph);
+        // convert the rgb block to a single rgb + 1-bit alpha block
+        size_t n = (size_t)pw * ph, asz = (n + 7) / 8;
+        uint8_t* nb = (uint8_t*)std::malloc(n + asz);
+        if (!nb) { tex_free(t); return nullptr; }
+        std::memcpy(nb, t->rgb, n);
+        std::memset(nb + n, 0, asz);
+        std::free(t->rgb);
+        t->rgb = nb;
+        t->a = nb + n;
         t->has_alpha = true;
-        if (!t->a) { tex_free(t); return nullptr; }
     }
     for (int dy = 0; dy < ph; dy++) {
         int sy0 = (int)((int64_t)dy * sh / ph);
@@ -199,7 +206,7 @@ SDL_Texture* SDL_CreateTextureFromSurface(SDL_Renderer* renderer, SDL_Surface* s
             }
             if (n == 0) n = 1;
             t->rgb[(size_t)dy * pw + dx] = rgb565(sr / n, sg / n, sb / n);
-            if (t->a) t->a[(size_t)dy * pw + dx] = (uint8_t)(sa / n);
+            if (t->a && sa / n >= 128) t->a[((size_t)dy * pw + dx) >> 3] |= (uint8_t)(1u << (((size_t)dy * pw + dx) & 7));
         }
     }
     return (SDL_Texture*)t;

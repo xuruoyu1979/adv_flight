@@ -166,15 +166,14 @@ bool draw_blit_1to1(SDL_Texture* ktx, float dx, float dy, float dw, float dh)
     const uint8_t* srow_base = kt->rgb + (size_t)(cy0 - y0) * sw + (cx0 - x0);
     uint8_t* drow_base = dst->rgb + (size_t)cy0 * dst->pw + cx0;
     const int w = cx1 - cx0, h = cy1 - cy0;
-    const uint8_t* arow_base = (kt->has_alpha && kt->a) ? kt->a + (size_t)(cy0 - y0) * sw + (cx0 - x0) : nullptr;
+    const bool has_a = kt->has_alpha && kt->a;
     const uint32_t blend = kt->blend;
     if (blend == SDL_BLENDMODE_NONE) {
         for (int yy = 0; yy < h; yy++) {
             const uint8_t* s = srow_base + (size_t)yy * sw;
             uint8_t* d = drow_base + (size_t)yy * dst->pw;
-            if (arow_base) {
-                const uint8_t* a = arow_base + (size_t)yy * sw;
-                for (int xx = 0; xx < w; xx++) if (a[xx] >= 255) d[xx] = s[xx];
+            if (has_a) {
+                for (int xx = 0; xx < w; xx++) if (tex_alpha(kt->a, (size_t)(cy0 + yy - y0) * sw + (cx0 + xx - x0))) d[xx] = s[xx];
             } else {
                 std::memcpy(d, s, (size_t)w);
             }
@@ -186,12 +185,10 @@ bool draw_blit_1to1(SDL_Texture* ktx, float dx, float dy, float dw, float dh)
         const uint8_t* s = srow_base + (size_t)yy * sw;
         uint8_t* d = drow_base + (size_t)yy * dst->pw;
         if (blend == SDL_BLENDMODE_BLEND) {
-            if (arow_base) {
-                const uint8_t* a = arow_base + (size_t)yy * sw;
+            if (has_a) {
                 for (int xx = 0; xx < w; xx++) {
-                    int al = a[xx];
-                    if (al == 0) continue;
-                    al = al * amod / 255;
+                    if (!tex_alpha(kt->a, (size_t)(cy0 + yy - y0) * sw + (cx0 + xx - x0))) continue;
+                    int al = amod;
                     if (al >= 255) { d[xx] = s[xx]; continue; }
                     int sr, sg, sb, dr, dg, db; unpack565(s[xx], sr, sg, sb);
                     if (rmod != 255) sr = sr * rmod / 255;

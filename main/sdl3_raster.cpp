@@ -62,14 +62,13 @@ void blit_scaled(const TargetView& tv, KyTexture* src,
         float v = v0 + (y - dy0 + 0.5f) * dvs;
         int sy = (int)v; if (sy < 0) sy = 0; if (sy >= sh) sy = sh - 1;
         const uint8_t* srow = src->rgb + (size_t)sy * sw;
-        const uint8_t* arow = sa ? src->a + (size_t)sy * sw : nullptr;
         uint8_t* drow = tv.rgb + (size_t)y * tv.w;
         for (int x = x0; x < x1; x++) {
             float u = u0 + (x - dx0 + 0.5f) * dus;
             int sxi = (int)u; if (sxi < 0) sxi = 0; if (sxi >= sw) sxi = sw - 1;
             int r, g, b; unpack565(srow[sxi], r, g, b);
             int al = 255;
-            if (arow) al = arow[sxi];
+            if (sa && !tex_alpha(src->a, (size_t)sy * sw + sxi)) continue;
             r = (int)(r * tr); g = (int)(g * tg); b = (int)(b * tb);
             int af = (int)(al * ta);
             blend_pixel(drow + x, r, g, b, af, blend);
@@ -103,15 +102,15 @@ static void blit_scaled_light(const TargetView& tv, KyTexture* src,
         float v = sy0 + (y - dy0 + 0.5f) * dvs;
         int sy = (int)v; if (sy < 0) sy = 0; if (sy >= sh) sy = sh - 1;
         const uint8_t* srow = src->rgb + (size_t)sy * sw;
-        const uint8_t* arow = sa ? src->a + (size_t)sy * sw : nullptr;
         uint8_t* drow = tv.rgb + (size_t)y * tv.w;
         // top/bottom colour interpolation along y
         for (int x = x0; x < x1; x++) {
             float fx = (x - dx0 + 0.5f) / dw;
             float u = sx0 + (x - dx0 + 0.5f) * dus;
             int sxi = (int)u; if (sxi < 0) sxi = 0; if (sxi >= sw) sxi = sw - 1;
+            if (sa && !tex_alpha(src->a, (size_t)sy * sw + sxi)) continue;
             int r, g, b; unpack565(srow[sxi], r, g, b);
-            int al = arow ? arow[sxi] : 255;
+            int al = 255;
             float w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
             float cr = col[0][0] * w00 + col[1][0] * w10 + col[2][0] * w01 + col[3][0] * w11;
             float cg = col[0][1] * w00 + col[1][1] * w10 + col[2][1] * w01 + col[3][1] * w11;
@@ -181,7 +180,7 @@ void raster_tri(const TargetView& tv, KyTexture* src,
                     for (int i = 0; i < 2; i++) {
                         int xx = xs[i] < 0 ? 0 : (xs[i] >= sw ? sw - 1 : xs[i]);
                         int rr, gg, bb; unpack565(src->rgb[(size_t)yy * sw + xx], rr, gg, bb);
-                        int al = has_a ? src->a[(size_t)yy * sw + xx] : 255;
+                        int al = has_a ? tex_alpha(src->a, (size_t)yy * sw + xx) * 255 : 255;
                         if (j == 0 && i == 0) { r0 = rr; g0 = gg; b0 = bb; a0 = al; }
                         else if (j == 0) { r1 = rr; g1 = gg; b1 = bb; a1 = al; }
                         else if (i == 0) { r2 = rr; g2 = gg; b2 = bb; a2 = al; }

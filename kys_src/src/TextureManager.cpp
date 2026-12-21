@@ -33,9 +33,9 @@ void TextureWarpper::load()
         if (node_)
         {
             uint32_t f = kys_heap_free(), l = kys_heap_largest();
-            if (l < 5000u || f < 7000u)
+            if (l < 4500u || f < 11000u)
             {
-                static_cast<TextureGroup*>(node_)->evictFor(num_, 12000u, 7000u);
+                static_cast<TextureGroup*>(node_)->evictFor(num_, 18000u, 6000u);
             }
         }
         loaded = true;
@@ -411,8 +411,11 @@ void TextureGroup::evictFor(int keep_num, uint32_t need_bytes, uint32_t need_lar
 {
     int guard = 0;
     for (int i = 0; i < (int)wrappers_.size(); i++) {}
+    uint32_t prev_f = kys_heap_free(), prev_l = kys_heap_largest();
     while ((kys_heap_free() < need_bytes || kys_heap_largest() < need_largest) && guard++ < 60)
     {
+        if (guard > 3 && kys_heap_free() == prev_f && kys_heap_largest() == prev_l) break;   // no progress -> stop
+        prev_f = kys_heap_free(); prev_l = kys_heap_largest();
 
         int num_copy = -1;
         TextureWarpper* victim = nullptr;
@@ -492,7 +495,7 @@ void TextureManager::renderTextureImpl(TextureWarpper* tex, int x, int y, const 
     {
         // adv_kys: heap exhausted -> evict old textures from this group and retry once
 
-        if (tex->node_) { static_cast<TextureGroup*>(tex->node_)->evictFor(tex->num_, 20000, 5000); }
+        if (tex->node_) { static_cast<TextureGroup*>(tex->node_)->evictFor(tex->num_, 16000, 6000); }
         tex->load();
         if (tex->tex[0] == nullptr) { return; }
     }
@@ -500,7 +503,7 @@ void TextureManager::renderTextureImpl(TextureWarpper* tex, int x, int y, const 
     int rh = h;
 #ifdef ESP_PLATFORM
     extern int g_scene_zoom2;
-    const float z2 = g_scene_zoom2 ? 2.0f : 1.0f;
+    const float z2 = g_scene_zoom2 ? (float)g_scene_zoom2 : 1.0f;
 #else
     const float z2 = 1.0f;
 #endif

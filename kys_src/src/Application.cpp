@@ -99,9 +99,10 @@ void Application::config()
     Scene::setKeyWalkDealy(game->getInt("game", "walk_speed", 20));
     RunNode::setUseVirtualStick(game->getInt("game", "use_virtual_stick", 0));
 #ifdef ESP_PLATFORM
-    // adv_kys: world drawn 1:1 on the 240x135 panel now needs 2x tile scale
-    // (same visible area as the old 640x360 scene canvas rendered to 1280x720)
-    Scene::setTileScale(2);
+    // adv_kys: world is drawn 1:1 on the 240x135 panel at 0.75 scale (the
+    // original 320px framing shrunk to 240): tile step 18*0.75=13.5 px, so
+    // TILE_W = 18*4 = 72 logical units (logical 1280x720 -> 240x135).
+    Scene::setTileScale(4);
 #else
     Scene::setTileScale(game->getInt("game", "tile_scale", 1));
 #endif

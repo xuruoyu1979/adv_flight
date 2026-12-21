@@ -17,16 +17,30 @@ import io, os, re, shutil, sqlite3, struct, sys, zipfile, glob
 from PIL import Image
 
 S = 240.0 / 1280.0
+# world/tile groups (smap, mmap): rendered 1:1 on the 240px panel at 0.75 scale
+# (the original DOS framing is 320px wide -> 240 = 0.75; tiles 36x18 -> 27x13.5)
+S_WORLD = 0.75
+WORLD_GROUPS = ('smap', 'mmap', 'smap-earth', 'mmap-earth')
 MAGIC_IMG = b'KYSIMG2\0'
 MAGIC_SAVE = b'KYSADV01'
 
-def enc_img2(data, lw=None, lh=None):
+def enc_img2(data, lw=None, lh=None, scale=None):
     """Encode PNG bytes as KYSIMG2 bytes."""
+    if scale is None: scale = S
     im = Image.open(io.BytesIO(data)).convert('RGBA')
     if lw is None: lw, lh = im.size
     im_orig = im
-    pw = max(1, min(240, int(round(lw * S))))
-    ph = max(1, min(135, int(round(lh * S))))
+    pw = max(1, min(240, int(round(lw * scale))))
+    ph = max(1, min(135, int(round(lh * scale))))
+    # adv_kys: world sprites are drawn 1:1 at 0.75 scale; cap their pixel size
+    # so a single texture never needs more than ~4.5 KB (fragmented heap on
+    # the PSRAM-less target can only give ~9 KB contiguous blocks).
+    if scale == S_WORLD:
+        max_side = 56
+        if pw > max_side or ph > max_side:
+            k = min(max_side / float(pw), max_side / float(ph))
+            pw = max(1, int(round(pw * k)))
+            ph = max(1, int(round(ph * k)))
     # preserve aspect based on original
     if im_orig.size != (lw, lh):
         im = im_orig.resize((lw, lh), Image.LANCZOS)
@@ -46,25 +60,25 @@ def enc_img2(data, lw=None, lh=None):
         out += bytes(px[i*4+3] for i in range(pw * ph))
     return bytes(out), im_orig.size, (pw, ph), has_a
 
-def enc_img2_dir(src_dir, dst_dir):
+def enc_img2_dir(src_dir, dst_dir, scale=None):
     os.makedirs(dst_dir, exist_ok=True)
     n = 0
     for f in os.listdir(src_dir):
         if not f.lower().endswith('.png'): continue
         data = open(os.path.join(src_dir, f), 'rb').read()
-        out, _, _, _ = enc_img2(data)
+        out, _, _, _ = enc_img2(data, scale=scale)
         open(os.path.join(dst_dir, f), 'wb').write(out)
         n += 1
     return n
 
-def enc_img2_zip(zip_path, dst_dir):
+def enc_img2_zip(zip_path, dst_dir, scale=None):
     os.makedirs(dst_dir, exist_ok=True)
     z = zipfile.ZipFile(zip_path)
     for name in z.namelist():
         if name.endswith('/'): continue
         data = z.read(name)
         if name.lower().endswith('.png'):
-            out, _, _, _ = enc_img2(data)
+            out, _, _, _ = enc_img2(data, scale=scale)
             open(os.path.join(dst_dir, os.path.basename(name)), 'wb').write(out)
         else:
             open(os.path.join(dst_dir, os.path.basename(name)), 'wb').write(data)
@@ -157,14 +171,16 @@ def main():
     os.makedirs(res_dst, exist_ok=True)
     for name in os.listdir(res_src):
         sp = os.path.join(res_src, name); dp = os.path.join(res_dst, name)
+        world = name[:-4] in WORLD_GROUPS if name.endswith('.zip') else name in WORLD_GROUPS
+        sc = S_WORLD if world else None
         if name.endswith('.zip'):
             d = dp[:-4]
             if os.path.exists(d): shutil.rmtree(d)
-            n = enc_img2_zip(sp, d)
+            n = enc_img2_zip(sp, d, sc)
             print('zip', name, '->', d, n)
         elif os.path.isdir(sp):
             if os.path.exists(dp): shutil.rmtree(dp)
-            n = enc_img2_dir(sp, dp)
+            n = enc_img2_dir(sp, dp, sc)
             print('dir', name, n)
         else:
             shutil.copy2(sp, dp)

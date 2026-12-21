@@ -8,12 +8,16 @@
 #define PANEL_H 135
 
 // SDL_Texture is a public struct in SDL3 (format, w, h, refcount); we extend it.
+// 1-bit alpha helper: alpha plane is bit-packed (row-major, LSB first).
+// a[i>>3] bit (i&7) set = opaque. Null alpha plane = fully opaque.
+static inline int tex_alpha(const void* a, size_t i) { return a ? (((const uint8_t*)a)[i >> 3] >> (i & 7)) & 1 : 1; }
+
 struct KyTexture : public SDL_Texture
 {
     int pw = 0, ph = 0;      // pixel buffer size (downscaled)
     bool has_alpha = false;
     uint8_t* rgb = nullptr;  // 8-bit indexed (256-colour palette), pw*ph
-    uint8_t* a = nullptr;    // alpha plane pw*ph or nullptr
+    uint8_t* a = nullptr;    // 1-bit alpha plane ((pw*ph+7)/8 bytes) or nullptr
     uint32_t blend = SDL_BLENDMODE_BLEND;
     Uint8 rmod = 255, gmod = 255, bmod = 255, amod = 255;
     bool is_target = false;
