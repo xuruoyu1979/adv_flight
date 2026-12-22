@@ -445,7 +445,7 @@ int TextureGroup::pinList(const std::vector<int>& nums)
         // stop when the heap can no longer take another tile (keep ~12 KB for
         // the frame loop + UI); an OOM inside the preload is not fatal, just
         // skip the tile and try the next one.
-        if (kys_heap_free() < 15000u) break;
+        if (kys_heap_free() < 17000u) break;
         if (kys_heap_largest() < 8000u) break;
         Texture* t = loadImg2Fast(fn);
         if (!t) { if (++fails >= 6) break; continue; }
