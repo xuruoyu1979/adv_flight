@@ -30,13 +30,20 @@ def build(dirp):
         f.write(out)
     return len(out)
 
-if __name__ == '__main__':
+def main(argv):
     tot = 0
-    for base in sys.argv[1:]:
-        for d in sorted(os.listdir(base)):
+    for base in argv:
+        if not os.path.isdir(base):
+            print('skip (not a dir):', base); continue
+        entries = sorted(os.listdir(base))
+        # a single smap dir given directly (contains index.ka)
+        if 'index.ka' in entries:
+            r = build(base); tot += r; print(base, r); continue
+        for d in entries:
             p = os.path.join(base, d)
             if d.startswith('smap') and os.path.isdir(p):
-                r = build(p)
-                tot += r
-                print(d, r)
+                r = build(p); tot += r; print(d, r)
     print('total bytes', tot)
+
+if __name__ == '__main__':
+    main(sys.argv[1:])
