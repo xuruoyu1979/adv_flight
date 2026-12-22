@@ -254,6 +254,16 @@ def write_index_ka(idx, grp, out_dir, count):
             w, h, xo, yo = struct.unpack_from('<hhhh', grp, a)
             struct.pack_into('<hh', buf, m * 4, xo, yo)
     open(os.path.join(out_dir, 'index.ka'), 'wb').write(buf)
+    # adv_kys: packed offsets for RAM lookup (see tools/gen_ktab.py)
+    msk = bytearray((count + 7) // 8); bx = bytearray(); by = bytearray()
+    for m in range(count):
+        xo, yo = struct.unpack_from('<hh', buf, m * 4)
+        if (xo == 0 and yo == 0) or not (-128 <= xo <= 127 and -128 <= yo <= 127):
+            continue
+        msk[m >> 3] |= 1 << (m & 7)
+        bx.append(xo & 0xFF); by.append(yo & 0xFF)
+    open(os.path.join(out_dir, 'index.ktab'), 'wb').write(
+        struct.pack('<II', count, 0) + bytes(msk) + bytes(bx) + bytes(by))
 
 
 def convert_tile_pack(sdx_path, smp_path, out_dir, base, scale, max_side):

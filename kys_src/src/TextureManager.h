@@ -55,6 +55,14 @@ public:
     // of pointers/offsets). Wrappers are created on demand in a hash map and
     // the dx/dy offsets are read from index.ka/index.txt on first use.
     std::unordered_map<int, TextureWarpper*> wrappers_;
+    // adv_kys: direct slot array for the scene-level preload path (no hash).
+    // Only filled for the few hundred tiles a scene actually uses.
+    std::vector<TextureWarpper*> slots_;
+    // adv_kys: when the packed key/offset table (index.ktab, 6 B/entry:
+    // id<<32 | dx<<16 | dy) is available for this group it replaces the
+    // per-tile index.ka open/fseek/read (SD calls dominate tile load time).
+    std::vector<uint8_t> ktab_;
+    int ktab_done_ = 0;
     int count_ = 0;
     int index_kind_ = 0;                 // 0 none, 1 index.ka, 2 index.txt (read on demand from SD)
     int inited_ = 0;

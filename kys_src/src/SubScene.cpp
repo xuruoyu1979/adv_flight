@@ -2,6 +2,12 @@
 #include "GameUtil.h"
 #include "TextureManager.h"
 #include <cstdio>
+#ifdef ESP_PLATFORM
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#endif
+#include <cstdlib>
+#include <cstring>
 #include <string>
 extern "C" uint32_t kys_heap_free(void);
 extern "C" uint32_t kys_heap_largest(void);
@@ -68,9 +74,6 @@ void SubScene::setID(int id)
         else { TextureManagerSetSmapDir("smap"); }
     }
 #endif
-#ifdef ESP_PLATFORM
-    pinSceneTiles();
-#endif
     LOG("Sub Scene {}, {}\n", submap_id_, submap_info_->Name);
 }
 
@@ -84,46 +87,83 @@ void SubScene::pinSceneTiles()
     // preload the most-used ones first (ground + walls dominate every frame)
     // until the heap reaches a safe reserve; rare tiles keep using the
     // normal lazy/LRU path.
-    const int N = SUBMAP_COORD_COUNT * SUBMAP_COORD_COUNT;
-    std::vector<std::pair<int, int>> w;   // (-uses, tile id)
+    //
+    // A small open-addressing hash table in the generic heap is used for the
+    // counting pass and freed before pinning (a vector of every cell/use
+    // pair grew to 32 KB and OOM'd).
+    enum { HT_SIZE = 512 };
+    struct Entry { uint16_t id; uint16_t w; };
+    Entry* ht = (Entry*)std::malloc(HT_SIZE * sizeof(Entry));
+    if (!ht) return;
+    std::memset(ht, 0, HT_SIZE * sizeof(Entry));
+    auto add = [&](int v, int u)
     {
-        std::vector<std::pair<int, int>> cnt;   // (tile id, uses)
-        auto add = [&](int v, int u) { if (v > 0 && v / 2 > 0) cnt.emplace_back(v / 2, u); };
-        for (int i = 0; i < N; i++)
+        int id = v / 2;
+        if (v <= 0 || id <= 0 || id >= 65535) return;
+        unsigned h = ((unsigned)id * 2654435761u) & (HT_SIZE - 1);
+        for (int probe = 0; probe < HT_SIZE; probe++)
         {
-            int x = i % SUBMAP_COORD_COUNT, y = i / SUBMAP_COORD_COUNT;
+            Entry& e = ht[(h + probe) & (HT_SIZE - 1)];
+            if (e.id == 0) { e.id = (uint16_t)id; e.w = (uint16_t)(u > 65000 ? 65000 : u); return; }
+            if (e.id == id) { unsigned n = e.w + u; e.w = n > 65000 ? 65000 : (uint16_t)n; return; }
+        }
+    };
+    for (int y = 0; y < SUBMAP_COORD_COUNT; y++)
+    {
+        for (int x = 0; x < SUBMAP_COORD_COUNT; x++)
+        {
             add(submap_info_->Earth(x, y), 4);
             add(submap_info_->Building(x, y), 1);
             add(submap_info_->Decoration(x, y), 1);
             auto* e = submap_info_->Event(x, y);
             if (e) { add(e->BeginPic, 1); add(e->EndPic, 1); add(e->CurrentPic, 1); }
         }
-        std::sort(cnt.begin(), cnt.end());
-        for (size_t i = 0; i < cnt.size(); )
-        {
-            size_t j = i; int id = cnt[i].first, uses = 0;
-            while (j < cnt.size() && cnt[j].first == id) { uses += cnt[j].second; j++; }
-            w.emplace_back(-uses, id);
-            i = j;
-        }
     }
-    std::sort(w.begin(), w.end());
+    int nids = 0;
+    for (int i = 0; i < HT_SIZE; i++) if (ht[i].id) nids++;
+    struct Used { uint16_t id; uint16_t w; };
+    Used* used = (Used*)std::malloc((size_t)(nids ? nids : 1) * sizeof(Used));
+    int nu = 0;
+    if (used)
+    {
+        for (int i = 0; i < HT_SIZE; i++) if (ht[i].id) { used[nu].id = ht[i].id; used[nu].w = ht[i].w; nu++; }
+    }
+    std::free(ht);
     TextureGroup* g = TextureManager::getInstance()->getTextureGroup("smap");
     int n = 0;
-    if (g)
+    if (g && used)
     {
-        const uint32_t kReserve = 9000;
-        std::vector<int> batch;
-        for (auto& p : w)
+        // adv_kys: decode the used tiles in frequency order until the heap
+        // floor in pinList is reached (the scene working set of 0.75 world
+        // tiles is larger than the free heap here, so the budgeted preload
+        // pins as much as fits and the rest stays on the LRU path).
+        // The per-submap order is cached: a re-entry (event talk / battle /
+        // re-enter the same map) runs onEntrance again at lower heap and
+        // must not rebuild the frequency table (that vector could OOM).
+        static int s_cached_map = -1;
+        static std::vector<int> s_cached_order;
+        if (s_cached_map != submap_id_)
         {
-            if (kys_heap_free() < kReserve || kys_heap_largest() < 3000) break;
-            batch.assign(1, p.second);
-            int got = g->pinList(batch);
-            if (got <= 0) break;
-            n += got;
+            std::vector<int> order;
+            order.reserve((size_t)nu);
+            for (int round = 0; round < nu; round++)
+            {
+                int best = -1, bv = 0;
+                for (int i = 0; i < nu; i++)
+                {
+                    if (used[i].id && used[i].w > bv) { bv = used[i].w; best = i; }
+                }
+                if (best < 0) break;
+                order.push_back((int)used[best].id);
+                used[best].id = 0;
+            }
+            s_cached_order.swap(order);
+            s_cached_map = submap_id_;
         }
+        n = g->pinList(s_cached_order);
     }
-    LOG("[kys] pinned {} of {} used smap tiles free={} largest={}\n", n, (int)w.size(), kys_heap_free(), kys_heap_largest());
+    std::free(used);
+    LOG("[kys] pinned {} of {} used smap tiles free={} largest={} ktab={}\n", n, nids, kys_heap_free(), kys_heap_largest(), g ? (int)g->ktab_.size() : -1);
 }
 #endif
 
@@ -557,6 +597,12 @@ void SubScene::backRun()
 
 void SubScene::onEntrance()
 {
+#ifdef ESP_PLATFORM
+    // adv_kys: PAL-style scene setup - preload the tiles this submap uses
+    // once, when the node actually starts running (entering the same node
+    // twice only pins what is not already pinned).
+    pinSceneTiles();
+#endif
     calViewRegion();
     towards_ = MainScene::getInstance()->towards_;
 

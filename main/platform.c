@@ -355,7 +355,6 @@ uint64_t kys_ticks_us(void) { return (uint64_t)esp_timer_get_time(); }
 
 uint32_t kys_heap_largest(void) { return (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT); }
 
-#include "esp_heap_caps.h"
 void platform_heap_dump(void) {
     heap_caps_print_heap_info(MALLOC_CAP_8BIT);
 }

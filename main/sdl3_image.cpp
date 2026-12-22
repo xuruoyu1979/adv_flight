@@ -120,65 +120,65 @@ SDL_Surface* IMG_Load(const char* file)
     if (!file) return nullptr;
     g_img_pw = g_img_ph = 0;
     g_img2_rgb = nullptr; g_img2_a = nullptr; g_img2_has_a = 0;
+    // adv_kys: read the whole (small) file with a single open/read/close
+    // rather than 4-6 stdio round-trips per tile (SD VFS calls are slow).
     std::FILE* f = std::fopen(file, "rb");
     if (!f) { if (dbg < 5) { printf("[kys] IMG_Load fopen fail %s\n", file); dbg++; } return nullptr; }
+    std::fseek(f, 0, SEEK_END);
+    long fsz = std::ftell(f);
+    std::fseek(f, 0, SEEK_SET);
+    if (fsz < 18 || fsz > 32768) { std::fclose(f); return nullptr; }
+    uint8_t* fbuf = (uint8_t*)std::malloc((size_t)fsz);
+    if (!fbuf) { std::fclose(f); return nullptr; }
+    size_t got = std::fread(fbuf, 1, (size_t)fsz, f);
+    std::fclose(f);
+    if (got != (size_t)fsz) { std::free(fbuf); return nullptr; }
+    const uint8_t* fp = fbuf;
+    size_t frem = (size_t)fsz;
     char magic[8];
-    if (std::fread(magic, 1, 8, f) != 8) { std::fclose(f); return nullptr; }
+    std::memcpy(magic, fp, 8); fp += 8; frem -= 8;
     if (std::memcmp(magic, "KYSIMG2\0", 8) == 0) {
         uint8_t hdr[10];
-        if (std::fread(hdr, 1, 10, f) != 10) { std::fclose(f); return nullptr; }
+        std::memcpy(hdr, fp, 10); fp += 10; frem -= 10;
         int lw = hdr[0] | (hdr[1] << 8), lh = hdr[2] | (hdr[3] << 8);
         int pw = hdr[4] | (hdr[5] << 8), ph = hdr[6] | (hdr[7] << 8);
         int has_a = hdr[8] != 0;
-        if (lw <= 0 || lh <= 0 || pw <= 0 || ph <= 0) { std::fclose(f); return nullptr; }
+        if (lw <= 0 || lh <= 0 || pw <= 0 || ph <= 0) { std::free(fbuf); return nullptr; }
         size_t n = (size_t)pw * ph;
         size_t asz = has_a ? (n + 7) / 8 : 0;
         uint8_t* rgb = (uint8_t*)std::malloc(n + asz);
         uint8_t* a = has_a ? rgb + n : nullptr;
         bool ok = rgb != nullptr;
-        // adv_kys: stream the RGB565 payload through a small stack chunk and
-        // convert to palette indices on the fly (no n*2 temp buffer: large
-        // 0.75-scale tiles could not afford it at low heap).
+        // adv_kys: RGB565 payload -> palette indices in one pass over the
+        // already-read buffer; alpha plane packed to 1 bit (opaque >= 128).
         if (ok)
         {
-            enum { kChunk = 128 };
-            uint8_t buf[kChunk * 2];
-            size_t done = 0;
-            while (done < n)
+            if (frem < n * 2 + (has_a ? n : 0)) { ok = false; }
+            else
             {
-                size_t cnt = n - done; if (cnt > kChunk) cnt = kChunk;
-                if (std::fread(buf, 2, cnt, f) != cnt) { ok = false; break; }
-                for (size_t i = 0; i < cnt; i++)
+                const uint8_t* src = fp;
+                for (size_t i = 0; i < n; i++)
                 {
-                    uint16_t c = (uint16_t)(buf[i * 2] | (buf[i * 2 + 1] << 8));
+                    uint16_t c = (uint16_t)(src[i * 2] | (src[i * 2 + 1] << 8));
                     int rr = ((c >> 11) & 31) * 255 / 31, gg = ((c >> 5) & 63) * 255 / 63, bb = (c & 31) * 255 / 31;
-                    rgb[done + i] = rgb565(rr, gg, bb);
+                    rgb[i] = rgb565(rr, gg, bb);
                 }
-                done += cnt;
+                if (has_a)
+                {
+                    const uint8_t* abuf = src + n * 2;
+                    std::memset(a, 0, asz);
+                    for (size_t i = 0; i < n; i++) if (abuf[i] >= 128) a[i >> 3] |= (uint8_t)(1u << (i & 7));
+                }
             }
         }
-        if (ok && has_a)
-        {
-            // read the alpha plane in small chunks and pack it to 1 bit (opaque >= 128)
-            std::memset(a, 0, asz);
-            enum { kAChunk = 256 };
-            uint8_t abuf[kAChunk];
-            size_t done = 0;
-            while (done < n)
-            {
-                size_t cnt = n - done; if (cnt > kAChunk) cnt = kAChunk;
-                if (std::fread(abuf, 1, cnt, f) != cnt) { ok = false; break; }
-                for (size_t i = 0; i < cnt; i++) if (abuf[i] >= 128) a[(done + i) >> 3] |= (uint8_t)(1u << ((done + i) & 7));
-                done += cnt;
-            }
-        }
-        std::fclose(f);
         if (!ok) {
             size_t pt = 0, pl = 0; kys_pool_info(&pt, &pl);
             if (dbg < 20) { printf("[kys] IMG_Load payload fail %s n=%d pool=%u/%u free=%u largest=%u\n", file, (int)n, (unsigned)pt, (unsigned)pl, (unsigned)kys_heap_free(), (unsigned)kys_heap_largest()); dbg++; }
             if (rgb) std::free(rgb);
+            std::free(fbuf);
             return nullptr;
         }
+        std::free(fbuf);
         // "lazy" surface: w/h = logical size, no pixel buffer (the payload goes
         // straight into the texture in SDL_CreateTextureFromSurface)
         SDL_Surface* s = new SDL_Surface();
@@ -189,7 +189,7 @@ SDL_Surface* IMG_Load(const char* file)
         g_img_pw = pw; g_img_ph = ph;
         return s;
     }
-    std::fclose(f);
+    std::free(fbuf);
     int w = 0, h = 0, n = 0;
     unsigned char* px = stbi_load(file, &w, &h, &n, 4);
     if (!px) return nullptr;

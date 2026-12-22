@@ -21,6 +21,40 @@ static TargetView get_target(KyTexture* t)
     return { nullptr, nullptr, 0, 0 };
 }
 
+// adv_kys: fast 1:1 blit for the scene hot path (palette-indexed textures,
+// no colour mod, no scaling, no rotation), modelled on PAL's direct
+// framebuffer blit: row memcpy for opaque rows, coalesced opaque runs for
+// 1-bit alpha rows.  Returns false when the general path is needed.
+static bool blit_tile_1to1(TargetView& tv, KyTexture* src, int dx0, int dy0, float cr, float cg, float cb, float ca)
+{
+    if (!src || !src->rgb || !src->has_alpha) return false;
+    if (cr < 0.999f || cg < 0.999f || cb < 0.999f || ca < 0.999f) return false;
+    if (src->rmod != 255 || src->gmod != 255 || src->bmod != 255 || src->amod != 255) return false;
+    if (src->blend != SDL_BLENDMODE_BLEND && src->blend != SDL_BLENDMODE_NONE) return false;
+    const int sw = src->pw, sh = src->ph;
+    const int x0 = dx0 < 0 ? 0 : dx0, y0 = dy0 < 0 ? 0 : dy0;
+    const int x1 = dx0 + sw > tv.w ? tv.w : dx0 + sw, y1 = dy0 + sh > tv.h ? tv.h : dy0 + sh;
+    if (x1 <= x0 || y1 <= y0) return true;
+    const bool has_a = src->has_alpha && src->a;
+    for (int y = y0; y < y1; y++) {
+        const int sy = y - dy0;
+        const uint8_t* s = src->rgb + (size_t)sy * sw + (x0 - dx0);
+        uint8_t* d = tv.rgb + (size_t)y * tv.w + x0;
+        const int w = x1 - x0;
+        if (!has_a) { std::memcpy(d, s, (size_t)w); continue; }
+        const size_t arow = (size_t)sy * sw;
+        const int ax = x0 - dx0;
+        int pos = 0;
+        while (pos < w) {
+            while (pos < w && !tex_alpha(src->a, arow + ax + pos)) pos++;
+            int start = pos;
+            while (pos < w && tex_alpha(src->a, arow + ax + pos)) pos++;
+            if (pos > start) std::memcpy(d + start, s + start, (size_t)(pos - start));
+        }
+    }
+    return true;
+}
+
 static inline void blend_pixel(uint8_t* dst, int r, int g, int b, int sa, uint32_t blend)
 {
     if (sa <= 0) return;
@@ -49,6 +83,10 @@ void blit_scaled(const TargetView& tv, KyTexture* src,
 {
     if (!src || !src->rgb) return;
     if (dw <= 0 || dh <= 0) return;
+    // adv_kys: 1:1 unrotated tile blit fast path (see blit_tile_1to1)
+    if (dw == src->pw && dh == src->ph && (int)sx0 == 0 && (int)sy0 == 0 && (int)sx1 == dw && (int)sy1 == dh) {
+        if (blit_tile_1to1(const_cast<TargetView&>(tv), src, dx0, dy0, cr, cg, cb, ca)) return;
+    }
     int x0 = dx0 < 0 ? 0 : dx0, y0 = dy0 < 0 ? 0 : dy0;
     int x1 = dx0 + dw > tv.w ? tv.w : dx0 + dw, y1 = dy0 + dh > tv.h ? tv.h : dy0 + dh;
     if (x1 <= x0 || y1 <= y0) return;

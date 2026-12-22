@@ -273,6 +273,28 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
                 else { index_kind_ = 0; }
             }
         }
+#ifdef ESP_PLATFORM
+        // adv_kys: load the packed index table once (2 B * count) so tile
+        // offset lookups need no SD access at all.
+        if (!info_.zip.opened() && index_kind_ == 1 && !ktab_done_)
+        {
+            ktab_done_ = 1;
+            std::string kp = info_.path + "/index.ktab";
+            std::FILE* kf = std::fopen(kp.c_str(), "rb");
+            if (kf)
+            {
+                std::fseek(kf, 0, SEEK_END);
+                long ksz = std::ftell(kf);
+                std::fseek(kf, 0, SEEK_SET);
+                if (ksz > 8 && ksz < 200000)
+                {
+                    ktab_.resize((size_t)ksz);
+                    if (std::fread(ktab_.data(), 1, (size_t)ksz, kf) != (size_t)ksz) ktab_.clear();
+                }
+                std::fclose(kf);
+            }
+        }
+#endif
         if (info_.zip.opened())
         {
             LOG("Load texture group from file: {}.zip, {} textures\n", info_.path, count_);
@@ -325,6 +347,72 @@ TextureManager::~TextureManager()
     }
 }
 
+#ifdef ESP_PLATFORM
+// adv_kys: one-open KYSIMG2 tile loader for the scene preload (SD VFS calls
+// are slow: fopen+fread+fseek+close per tile, with the 18-byte header read
+// from the same buffer, no stdio round trips).
+static Texture* loadImg2Fast(const std::string& fn)
+{
+    // adv_kys: KYSIMG2 tile loader for the scene preload. The heap on the
+    // PSRAM-less S3 is fragmented into 4-8 KB blocks by the time the scene
+    // preload runs, so read the tile in 2 KB chunks with ONE fopen/fclose
+    // (2 KB buffer) and decode straight into the palette-indexed pixel block.
+    extern int g_img_pw, g_img_ph, g_img2_has_a;
+    extern void* g_img2_rgb;
+    extern void* g_img2_a;
+    std::FILE* f = std::fopen(fn.c_str(), "rb");
+    if (!f) return nullptr;
+    enum { kChunk = 2048 };
+    uint8_t chunk[kChunk];
+    uint8_t hdr[18];
+    if (std::fread(hdr, 1, 18, f) != 18 || std::memcmp(hdr, "KYSIMG2\0", 8) != 0) { std::fclose(f); return nullptr; }
+    int lw = hdr[8] | (hdr[9] << 8), lh = hdr[10] | (hdr[11] << 8);
+    int pw = hdr[12] | (hdr[13] << 8), ph = hdr[14] | (hdr[15] << 8);
+    int has_a = hdr[16];
+    if (lw <= 0 || lh <= 0 || pw <= 0 || ph <= 0) { std::fclose(f); return nullptr; }
+    size_t n = (size_t)pw * ph, asz = has_a ? (n + 7) / 8 : 0;
+    uint8_t* rgb = (uint8_t*)std::malloc(n + asz);
+    if (!rgb) { std::fclose(f); return nullptr; }
+    uint8_t* a = has_a ? rgb + n : nullptr;
+    // RGB565 payload: 2 bytes per pixel, chunked
+    size_t done = 0;
+    while (done < n)
+    {
+        size_t cnt = n - done; if (cnt > kChunk / 2) cnt = kChunk / 2;
+        if (std::fread(chunk, 2, cnt, f) != cnt) { std::fclose(f); std::free(rgb); return nullptr; }
+        for (size_t i = 0; i < cnt; i++)
+        {
+            uint16_t c = (uint16_t)(chunk[i * 2] | (chunk[i * 2 + 1] << 8));
+            int rr = ((c >> 11) & 31) * 255 / 31, gg = ((c >> 5) & 63) * 255 / 63, bb = (c & 31) * 255 / 31;
+            rgb[done + i] = rgb565(rr, gg, bb);
+        }
+        done += cnt;
+    }
+    if (has_a)
+    {
+        std::memset(a, 0, asz);
+        size_t d2 = 0;
+        while (d2 < n)
+        {
+            size_t cnt = n - d2; if (cnt > kChunk) cnt = kChunk;
+            if (std::fread(chunk, 1, cnt, f) != cnt) { std::fclose(f); std::free(rgb); return nullptr; }
+            for (size_t i = 0; i < cnt; i++) if (chunk[i] >= 128) a[(d2 + i) >> 3] |= (uint8_t)(1u << ((d2 + i) & 7));
+            d2 += cnt;
+        }
+    }
+    std::fclose(f);
+    SDL_Surface* s = new SDL_Surface();
+    std::memset(s, 0, sizeof(SDL_Surface));
+    s->format = SDL_PIXELFORMAT_RGBA8888; s->refcount = 1;
+    s->w = lw; s->h = lh; s->pitch = 0; s->pixels = nullptr;
+    g_img2_rgb = rgb; g_img2_a = a; g_img2_has_a = has_a;
+    g_img_pw = pw; g_img_ph = ph;
+    Texture* t = SDL_CreateTextureFromSurface(nullptr, s);
+    SDL_DestroySurface(s);
+    return t;
+}
+#endif
+
 Texture* TextureGroup::pinnedFind(int idx) const
 {
     size_t lo = 0, hi = pinned_.size();
@@ -339,21 +427,41 @@ Texture* TextureGroup::pinnedFind(int idx) const
 
 int TextureGroup::pinList(const std::vector<int>& nums)
 {
-    // adv_kys: PAL-style preload. Decode each used tile once and store a bare
-    // Texture* in a sorted table: no wrapper/hash-node overhead and no
-    // eviction (guarded tiles stay resident for the whole scene).
+    // adv_kys: PAL-style preload. Decode each used tile once, store a bare
+    // Texture* in a sorted table AND give it a wrapper in the slot array
+    // (dx/dy from index.ka) so the render loop needs no hash lookups at all
+    // and never evicts/reloads these tiles.
     int n = 0;
+    int fails = 0;
+    if ((int)slots_.size() < count_) slots_.resize((size_t)count_, nullptr);
     for (int id : nums)
     {
         if (id < 0 || id >= count_) continue;
         if (pinnedFind(id)) { n++; continue; }
         std::string fn = info_.path + "/" + std::to_string(id) + info_.ext_;
-        Texture* t = Engine::getInstance()->loadImage(fn);
-        if (!t) continue;
+        // adv_kys: keep a hard floor for the frame loop + UI; the preload
+        // stops once free heap gets low (heap_free is optimistic, largest is
+        // what matters for the loader's buffers).
+        // stop when the heap can no longer take another tile (keep ~12 KB for
+        // the frame loop + UI); an OOM inside the preload is not fatal, just
+        // skip the tile and try the next one.
+        if (kys_heap_free() < 15000u) break;
+        if (kys_heap_largest() < 8000u) break;
+        Texture* t = loadImg2Fast(fn);
+        if (!t) { if (++fails >= 6) break; continue; }
         pinned_.emplace_back(id, t);
+
+        // wrapper for dx/dy, owned in wrappers_ (freed by the destructor or
+        // eviction path); mark it so evictFor never unloads/modifies it.
+        TextureWarpper* w = getWrapper(id);
+        if (w)
+        {
+            w->pinned = true;
+            w->tex[0] = t; w->count = 1; w->loaded = true;
+            slots_[id] = w;
+        }
         n++;
     }
-    std::sort(pinned_.begin(), pinned_.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     return n;
 }
 
@@ -365,6 +473,11 @@ void TextureGroup::unpinAll()
     }
     pinned_.clear();
     pinned_.shrink_to_fit();
+    // clear the slot array without freeing any wrapper (inner wrappers live
+    // in wrappers_ and are freed there; pinned wrappers are dropped by the
+    // pinned_ loop above when that path owns them).
+    slots_.clear();
+    slots_.shrink_to_fit();
 }
 
 int TextureGroup::pinnedCount() const
@@ -372,17 +485,53 @@ int TextureGroup::pinnedCount() const
     return (int)pinned_.size();
 }
 
+#ifdef ESP_PLATFORM
+// adv_kys: packed index.ktab for a texture group: the 4-byte (dx,dy) index.ka
+// entries compressed to 2 bytes each (dx:1, dy:1 where the original values fit
+// in -128..127; a 4-byte raw fallback record is used otherwise). Loaded into
+// RAM once (2 B * count), replacing the per-tile index.ka open/fseek/read on
+// SD (one SD call per tile load).
+// File: [count:4] [has_mask:4] [mask bytes: (count+7)/8] [dx byte per bit=1]
+//       [dy byte per bit=1]  (raw fallback not needed: index.ka offsets fit)
+static bool ktab_lookup(const uint8_t* tab, size_t len, int id, int& dx, int& dy, bool& has)
+{
+    if (len < 8) { has = false; return false; }
+    uint32_t count = (uint32_t)tab[0] | ((uint32_t)tab[1] << 8) | ((uint32_t)tab[2] << 16) | ((uint32_t)tab[3] << 24);
+    if (id < 0 || (uint32_t)id >= count) { has = false; return false; }
+    size_t msz = ((size_t)count + 7) / 8;
+    if (len < 8 + msz) { has = false; return false; }
+    const uint8_t* mask = tab + 8;
+    size_t bit_off = 0;
+    // count bits set before id
+    uint32_t full = (uint32_t)id / 8;
+    for (uint32_t i = 0; i < full; i++) bit_off += (size_t)__builtin_popcount((unsigned)mask[i]);
+    uint8_t m = mask[full];
+    uint32_t rem = (uint32_t)id % 8;
+    bit_off += (size_t)__builtin_popcount((unsigned)(m & ((1u << rem) - 1u)));
+    bool present = (m >> rem) & 1u;
+    has = present;
+    if (!present) return false;
+    const uint8_t* dxp = tab + 8 + msz;
+    const uint8_t* dyp = dxp + (len - 8 - msz) / 2;
+    dx = (int8_t)dxp[bit_off];
+    dy = (int8_t)dyp[bit_off];
+    return true;
+}
+#endif
+
 TextureWarpper* TextureGroup::getWrapper(int idx)
 {
     if (idx < 0 || idx >= count_) return nullptr;
+    if (idx < (int)slots_.size() && slots_[idx]) return slots_[idx];
     auto it = wrappers_.find(idx);
     if (it != wrappers_.end()) return it->second;
     // adv_kys: stay in the generic heap so a freed wrapper never strands a
     // dedicated heap_caps block (largest-free-block starvation).
     auto* w = (TextureWarpper*)std::malloc(sizeof(TextureWarpper));
+    if (!w) return nullptr;
     new (w) TextureWarpper();
     int dx = 0, dy = 0;
-    readOffset(idx, dx, dy);
+    readOffset(idx, dx, dy);   // uses ktab_ (RAM) when present, else SD index.ka
     w->dx = dx;
     w->dy = dy;
     w->group_info_ = &info_;
@@ -423,6 +572,14 @@ void TextureGroup::readOffset(int idx, int& dx, int& dy) const
     }
     if (index_kind_ == 1)
     {
+#ifdef ESP_PLATFORM
+        if (!ktab_.empty())
+        {
+            bool has = false;
+            ktab_lookup(ktab_.data(), ktab_.size(), idx, dx, dy, has);
+            if (has) return;
+        }
+#endif
         uint32_t base = (uint32_t)idx & ~255u;
         if (ka_page_base_ != base)
         {
@@ -480,6 +637,9 @@ void TextureGroup::evictFor(int keep_num, uint32_t need_bytes, uint32_t need_lar
         {
             TextureWarpper* w = kv.second;
             if (!w || !w->loaded || w->num_ == keep_num || w->pinned) continue;
+        // adv_kys: never evict the preloaded scene tiles (slots_ array), they
+        // must stay resident for the whole sub-scene.
+        if (w->num_ >= 0 && w->num_ < (int)slots_.size() && slots_[w->num_] == w) continue;
             if (!victim || w->last_use < victim->last_use) { victim = w; num_copy = w->num_; }
         }
         if (!victim || victim->last_use == 0) break;
@@ -496,6 +656,15 @@ void TextureGroup::evictFor(int keep_num, uint32_t need_bytes, uint32_t need_lar
 
 TextureWarpper* TextureManager::getTexture(const std::string& path, int num)
 {
+#ifdef ESP_PLATFORM
+    if (path == "smap")
+    {
+        // adv_kys fast path: direct array lookup, no string/hash per tile.
+        TextureGroup* g = getTextureGroup("smap");
+        if (!g || g->count_ <= 0) return nullptr;
+        return g->getWrapper(num);
+    }
+#endif
     std::string gpath = resolveGroup(path);
     auto p = path_ + gpath;
     auto& v = getInstance()->map_[gpath];
@@ -511,6 +680,18 @@ TextureWarpper* TextureManager::getTexture(const std::string& path, int num)
 int TextureManager::getTextureGroupCount(const std::string& path)
 {
     std::string gpath = resolveGroup(path);
+#ifdef ESP_PLATFORM
+    if (path == "smap")
+    {
+        static TextureGroup* s_smap = nullptr;
+        if (!s_smap) s_smap = &getInstance()->map_[gpath];
+        if (!s_smap->inited_)
+        {
+            s_smap->init(path_ + "/" + gpath, load_from_path_, load_all_);
+        }
+        return s_smap;
+    }
+#endif
     auto& v = getInstance()->map_[gpath];
     if (!v.inited_)
     {
@@ -522,7 +703,16 @@ int TextureManager::getTextureGroupCount(const std::string& path)
 TextureGroup* TextureManager::getTextureGroup(const std::string& path)
 {
     std::string gpath = resolveGroup(path);
+#ifdef ESP_PLATFORM
+    // adv_kys: cache the resolved smap group so the hot path does not
+    // construct a std::string + hash lookup on every tile.
+    static std::string s_cached_key; static TextureGroup* s_cached_g = nullptr;
+    if (path == "smap" && s_cached_g && s_cached_key == gpath) return s_cached_g;
+#endif
     auto& v = getInstance()->map_[gpath];
+#ifdef ESP_PLATFORM
+    if (path == "smap" && v.inited_) { s_cached_key = gpath; s_cached_g = &v; }
+#endif
     if (!v.inited_)
     {
         v.init(path_ + "/" + gpath, load_from_path_, load_all_);
@@ -575,8 +765,14 @@ void TextureManager::renderTextureImpl(TextureWarpper* tex, int x, int y, const 
             const float z2 = g_scene_zoom2 ? (float)g_scene_zoom2 : 1.0f;
             int rw2 = w, rh2 = h;
             float tw = 0, th = 0; SDL_GetTextureSize(pt, &tw, &th);
-            if (rw2 < 0) rw2 = int(tw * info.zoom_x * z2);
-            if (rh2 < 0) rh2 = int(th * info.zoom_y * z2);
+            // adv_kys: world tiles/layers are pre-scaled in the KYSIMG2 payload
+            // (smap 0.75, everything else 0.1875), so render them 1:1 in pixel
+            // space: logical size = physical px / g_scale. z2 is kept as an
+            // informational multiplier (4 = 0.75 world framing).
+            extern float g_scale;
+            if (rw2 < 0) rw2 = int(tw * info.zoom_x / g_scale);
+            if (rh2 < 0) rh2 = int(th * info.zoom_y / g_scale);
+            (void)z2;
             engine->setColor(pt, { info.c.r, info.c.g, info.c.b, info.alpha });
             engine->renderTexture(pt, x - tex->dx, y - tex->dy, rw2, rh2, info.angle);
             return;
@@ -607,6 +803,18 @@ void TextureManager::renderTextureImpl(TextureWarpper* tex, int x, int y, const 
     {
         rh = int(tex->h * info.zoom_y * z2);
     }
+#ifdef ESP_PLATFORM
+    if (tex->tex[0])
+    {
+        // adv_kys: pre-scaled KYSIMG2 payloads are rendered 1:1 in pixel space
+        // (the texture's logical w/h is the original art size, its pixel size
+        // is already downscaled). w/h < 0 means "use the natural size".
+        extern float g_scale;
+        KyTexture* kt = (KyTexture*)tex->tex[0];
+        if (w < 0) { rw = int(kt->pw * info.zoom_x / g_scale); }
+        if (h < 0) { rh = int(kt->ph * info.zoom_y / g_scale); }
+    }
+#endif
     size_t i = 0;
     if (tex->count > 1)
     {

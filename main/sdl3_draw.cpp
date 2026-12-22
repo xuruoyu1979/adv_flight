@@ -16,9 +16,15 @@ bool SDL_RenderTextureRotated(SDL_Renderer* renderer, SDL_Texture* texture,
     float dx = 0, dy = 0, dw = (float)g_window.w, dh = (float)g_window.h;
     if (dstrect) { dx = dstrect->x; dy = dstrect->y; dw = dstrect->w; dh = dstrect->h; }
     // Fast path: unscaled, unrotated 1:1 blit with the whole texture.
+    // adv_kys: KYSIMG2 textures are pre-scaled (0.75 world / 0.1875 UI), so a
+    // "natural size" blit (dstrect.w/h == the texture's logical size) covers
+    // the whole pixel buffer 1:1; match tolerance is +/-1 px (rounding).
     if (angle == 0.0 && !srcrect && dw > 0 && dh > 0) {
         int pw = (int)std::lround(dw * g_scale), ph = (int)std::lround(dh * g_scale);
-        if (pw == kt->pw && ph == kt->ph) {
+        int d1 = pw - kt->pw; if (d1 < 0) d1 = -d1;
+        int d2 = ph - kt->ph; if (d2 < 0) d2 = -d2;
+        if (d1 <= 1 && d2 <= 1) {
+            pw = kt->pw; ph = kt->ph;
             int px = (int)std::lround(dx * g_scale), py = (int)std::lround(dy * g_scale);
             if (draw_blit_1to1(texture, (float)px, (float)py, (float)pw, (float)ph)) return true;
         }
@@ -168,6 +174,26 @@ bool draw_blit_1to1(SDL_Texture* ktx, float dx, float dy, float dw, float dh)
     const int w = cx1 - cx0, h = cy1 - cy0;
     const bool has_a = kt->has_alpha && kt->a;
     const uint32_t blend = kt->blend;
+    const int rmod = kt->rmod, gmod = kt->gmod, bmod = kt->bmod, amod = kt->amod;
+    // adv_kys fast path: palette-indexed tile with 1-bit alpha, identity colour
+    // and BLEND -> coalesced opaque-span copies (modelled on PAL's direct
+    // framebuffer blit; most tile rows are fully opaque so memcpy dominates).
+    if (blend == SDL_BLENDMODE_BLEND && has_a && rmod == 255 && gmod == 255 && bmod == 255 && amod == 255) {
+        for (int yy = 0; yy < h; yy++) {
+            const uint8_t* s = srow_base + (size_t)yy * sw;
+            uint8_t* d = drow_base + (size_t)yy * dst->pw;
+            const size_t arow = (size_t)(cy0 + yy - y0) * sw;
+            const int ax = cx0 - x0;
+            int pos = 0;
+            while (pos < w) {
+                while (pos < w && !tex_alpha(kt->a, arow + ax + pos)) pos++;
+                int start = pos;
+                while (pos < w && tex_alpha(kt->a, arow + ax + pos)) pos++;
+                if (pos > start) std::memcpy(d + start, s + start, (size_t)(pos - start));
+            }
+        }
+        return true;
+    }
     if (blend == SDL_BLENDMODE_NONE) {
         for (int yy = 0; yy < h; yy++) {
             const uint8_t* s = srow_base + (size_t)yy * sw;
@@ -180,7 +206,6 @@ bool draw_blit_1to1(SDL_Texture* ktx, float dx, float dy, float dw, float dh)
         }
         return true;
     }
-    const int rmod = kt->rmod, gmod = kt->gmod, bmod = kt->bmod, amod = kt->amod;
     for (int yy = 0; yy < h; yy++) {
         const uint8_t* s = srow_base + (size_t)yy * sw;
         uint8_t* d = drow_base + (size_t)yy * dst->pw;
