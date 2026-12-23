@@ -119,16 +119,8 @@ extern "C" int g_fb_dump_req;
 bool SDL_PollEvent(SDL_Event* e)
 {
     if (!e) return false;
-    { static int idle = 0; if (g_events.empty()) { idle++;
-        SDL_Keycode k = 0;
-        if (idle == 60) k = SDLK_RETURN;
-        else if (idle == 110) k = SDLK_RETURN;
-        else if (idle == 200) k = SDLK_RETURN;
-        else if (idle == 260) k = SDLK_RETURN;   // talk / next
-        else if (idle == 320) k = SDLK_RETURN;
-        if (k) { SDL_Event ev; std::memset(&ev, 0, sizeof(ev)); ev.type = SDL_EVENT_KEY_DOWN; ev.key.key = k; ev.key.scancode = (SDL_Scancode)g_scancode_from_key(k); ev.key.down = true; g_events.push_back(ev); SDL_Event e2; std::memset(&e2, 0, sizeof(e2)); e2.type = SDL_EVENT_KEY_UP; e2.key.key = k; e2.key.scancode = (SDL_Scancode)g_scancode_from_key(k); g_events.push_back(e2); printf("[kys] test: key idle=%d t=%u\n", idle, (unsigned)(esp_timer_get_time()/1000)); }
-        if (idle == 150 || idle == 215 || idle == 290 || idle == 350) g_fb_dump_req = 1;
-    } }
+    // adv_kys: 生产固件不再在空闲时自动注入回车（之前用于远程自测的注入
+    // 会在无人操作时推进菜单，可能把用户手动按的方向键/菜单操作带进读档等分支）。
     platform_keyboard_poll();
     // detect key edges for all raw ids in the ADV key map
     static const int raw_ids[] = {
