@@ -141,6 +141,15 @@ static void keyboard_init(void) {
     };
     ESP_ERROR_CHECK(i2c_param_config(KB_I2C_PORT, &conf));
     ESP_ERROR_CHECK(i2c_driver_install(KB_I2C_PORT, conf.mode, 0, 0, 0));
+    // adv_kys: 确认 TCA8418 能应答（读 KEY_LCK_EC），读不到就重试，
+    // 否则后续 kb_write 全部静默失败、键盘完全不响应。
+    bool ok = false;
+    for (int attempt = 0; attempt < 20 && !ok; attempt++) {
+        uint8_t probe = 0;
+        ok = kb_read(0x03, &probe);
+        if (!ok) vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    if (!ok) { printf("[kys] TCA8418 not responding on I2C\n"); }
     kb_write(0x1D, 0xFF);
     kb_write(0x1E, 0xFF);
     kb_write(0x1F, 0x03);
@@ -149,7 +158,7 @@ static void keyboard_init(void) {
     kb_write(0x2B, 0x00);
     kb_write(0x01, 0x05);
     kb_write(0x02, 0x01);
-    ESP_LOGI(TAG, "TCA8418 keyboard initialised");
+    ESP_LOGI(TAG, "TCA8418 keyboard initialised (probe=%d)", (int)ok);
 }
 
 static bool keys[128];
