@@ -91,11 +91,38 @@ void blit_scaled(const TargetView& tv, KyTexture* src,
     int x1 = dx0 + dw > tv.w ? tv.w : dx0 + dw, y1 = dy0 + dh > tv.h ? tv.h : dy0 + dh;
     if (x1 <= x0 || y1 <= y0) return;
     const int sw = src->pw, sh = src->ph;
-    const float u0 = sx0, v0 = sy0, dus = (sx1 - sx0) / dw, dvs = (sy1 - sy0) / dh;
     const bool sa = src->has_alpha && src->a;
     // cr..ca are normalised (0..1) vertex colour factors; combine with texture mods
     const float tr = cr * (src->rmod / 255.0f), tg = cg * (src->gmod / 255.0f), tb = cb * (src->bmod / 255.0f);
     const float ta = ca * (src->amod / 255.0f);
+    // adv_kys: fast path for an unrotated "natural size" blit that is off by
+    // 1 px (rounding of the pre-scaled texture size): integer copy with the
+    // same nearest-neighbour mapping, no float per pixel.
+    const int dwi = dw, dhi = dh;
+    const bool natural = (dw <= (float)sw + 1.0f && dh <= (float)sh + 1.0f) &&
+        ((sx0 == 0 && sy0 == 0) || (sx1 - sx0 == dw && sy1 - sy0 == dh));
+    if (dw == (float)dwi && dh == (float)dhi && natural) {
+        const bool full = (sx0 == 0 && sy0 == 0);
+        const bool sa_n = sa, ident = (tr > 0.999f && tg > 0.999f && tb > 0.999f && ta > 0.999f);
+        for (int y = y0; y < y1; y++) {
+            int sy = full ? (y - dy0) * sh / dhi : (int)((sy0 + (y - dy0 + 0.5f) * (sy1 - sy0) / dh));
+            if (sy < 0) sy = 0; if (sy >= sh) sy = sh - 1;
+            const uint8_t* srow = src->rgb + (size_t)sy * sw;
+            uint8_t* drow = tv.rgb + (size_t)y * tv.w;
+            for (int x = x0; x < x1; x++) {
+                int sxi = full ? (x - dx0) * sw / dwi : (int)((sx0 + (x - dx0 + 0.5f) * (sx1 - sx0) / dw));
+                if (sxi < 0) sxi = 0; if (sxi >= sw) sxi = sw - 1;
+                if (sa_n && !tex_alpha(src->a, (size_t)sy * sw + sxi)) continue;
+                uint8_t c = srow[sxi];
+                if (ident) { drow[x] = c; continue; }
+                int r, g, b; unpack565(c, r, g, b);
+                r = (int)(r * tr); g = (int)(g * tg); b = (int)(b * tb);
+                blend_pixel(drow + x, r, g, b, (int)(255 * ta), blend);
+            }
+        }
+        return;
+    }
+    const float u0 = sx0, v0 = sy0, dus = (sx1 - sx0) / dw, dvs = (sy1 - sy0) / dh;
     for (int y = y0; y < y1; y++) {
         float v = v0 + (y - dy0 + 0.5f) * dvs;
         int sy = (int)v; if (sy < 0) sy = 0; if (sy >= sh) sy = sh - 1;

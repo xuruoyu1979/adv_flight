@@ -40,8 +40,25 @@ uint8_t rgb565(int r, int g, int b)
     if (b < 0) b = 0; if (b > 255) b = 255;
     return (uint8_t)(cube_idx(r) * 36 + cube_idx(g) * 6 + cube_idx(b));
 }
+#ifdef ESP_PLATFORM
+static uint8_t g_unpack_r[256], g_unpack_g[256], g_unpack_b[256];
+static bool g_unpack_init = false;
+#endif
 void unpack565(uint8_t c, int& r, int& g, int& b)
 {
+#ifdef ESP_PLATFORM
+    if (!g_unpack_init)
+    {
+        g_unpack_init = true;
+        for (int i = 0; i < 256; i++)
+        {
+            if (i >= 216) { int v = (i - 216) * 255 / 39; g_unpack_r[i] = g_unpack_g[i] = g_unpack_b[i] = (uint8_t)v; }
+            else { g_unpack_r[i] = (uint8_t)kCubeLvl[i / 36]; g_unpack_g[i] = (uint8_t)kCubeLvl[(i / 6) % 6]; g_unpack_b[i] = (uint8_t)kCubeLvl[i % 6]; }
+        }
+    }
+    r = g_unpack_r[c]; g = g_unpack_g[c]; b = g_unpack_b[c];
+    return;
+#endif
     if (c >= 216) { r = g = b = (c - 216) * 255 / 39; return; }
     r = kCubeLvl[c / 36]; g = kCubeLvl[(c / 6) % 6]; b = kCubeLvl[c % 6];
 }
