@@ -21,6 +21,7 @@ struct KyTexture : public SDL_Texture
     uint32_t blend = SDL_BLENDMODE_BLEND;
     Uint8 rmod = 255, gmod = 255, bmod = 255, amod = 255;
     bool is_target = false;
+    bool is_flash = false;   // adv_kys: rgb/a point into the const flash atlas (never free)
 };
 
 struct KyRenderer

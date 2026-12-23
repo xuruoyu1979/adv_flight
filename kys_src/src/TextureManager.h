@@ -127,10 +127,9 @@ public:
 private:
     void renderTextureImpl(TextureWarpper* tex, int x, int y, const RenderInfo& info, int w, int h);
 public:
-    void renderTexture(const std::string& path, int num, int x, int y, const RenderInfo& info = {}, int w = -1, int h = -1)
-    {
-        renderTexture(getTexture(path, num), x, y, info, w, h);
-    }
+    void renderTexture(const std::string& path, int num, int x, int y, const RenderInfo& info = {}, int w = -1, int h = -1);
+    // adv_kys: fast path for a "smap" tile at logical (x, y) with identity colour
+    void renderSmapTile(int num, int x, int y);
 
     TextureWarpper* getTexture(const std::string& path, int num);
     int getTextureGroupCount(const std::string& path);

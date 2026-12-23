@@ -91,6 +91,7 @@ set(ADV_SRCS
     "sdl3_ttf.cpp"
     "kys_new.cpp"
     "sdl3_image.cpp"
+    "atlas_smap70.cpp"
 )
 
 set(COMPAT_DIR "${CMAKE_CURRENT_LIST_DIR}/compat")

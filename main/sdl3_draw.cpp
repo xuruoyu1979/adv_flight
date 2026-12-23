@@ -179,17 +179,33 @@ bool draw_blit_1to1(SDL_Texture* ktx, float dx, float dy, float dw, float dh)
     // and BLEND -> coalesced opaque-span copies (modelled on PAL's direct
     // framebuffer blit; most tile rows are fully opaque so memcpy dominates).
     if (blend == SDL_BLENDMODE_BLEND && has_a && rmod == 255 && gmod == 255 && bmod == 255 && amod == 255) {
+        // 1-bit alpha tile: opaque spans copied with memcpy, transparent
+        // skipped; the loop works a byte (8 px) at a time on the alpha plane
+        // (the atlas alpha plane lives in flash; fewer, wider loads help)
         for (int yy = 0; yy < h; yy++) {
             const uint8_t* s = srow_base + (size_t)yy * sw;
             uint8_t* d = drow_base + (size_t)yy * dst->pw;
-            const size_t arow = (size_t)(cy0 + yy - y0) * sw;
-            const int ax = cx0 - x0;
+            const size_t abase = (size_t)(cy0 + yy - y0) * sw + (cx0 - x0);
+            const uint8_t* ab = kt->a;
             int pos = 0;
             while (pos < w) {
-                while (pos < w && !tex_alpha(kt->a, arow + ax + pos)) pos++;
-                int start = pos;
-                while (pos < w && tex_alpha(kt->a, arow + ax + pos)) pos++;
-                if (pos > start) std::memcpy(d + start, s + start, (size_t)(pos - start));
+                if (((abase + pos) & 7) == 0 && pos + 8 <= w) {
+                    uint8_t byte = ab[(abase + pos) >> 3];
+                    if (byte == 0) { pos += 8; continue; }
+                    if (byte == 0xFF) {
+                        int st = pos;
+                        pos += 8;
+                        while (pos + 8 <= w && ab[(abase + pos) >> 3] == 0xFF) pos += 8;
+                        while (pos < w && ((abase + pos) & 7) == 0 && ab[(abase + pos) >> 3] == 0xFF) pos += 8;
+                        std::memcpy(d + st, s + st, (size_t)(pos - st));
+                        continue;
+                    }
+                }
+                if (!((ab[(abase + pos) >> 3] >> ((abase + pos) & 7)) & 1)) { pos++; continue; }
+                int st = pos;
+                pos++;
+                while (pos < w && ((ab[(abase + pos) >> 3] >> ((abase + pos) & 7)) & 1)) pos++;
+                std::memcpy(d + st, s + st, (size_t)(pos - st));
             }
         }
         return true;

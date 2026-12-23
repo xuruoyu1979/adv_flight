@@ -45,7 +45,7 @@ void tex_free(KyTexture* t)
 {
     if (!t) return;
     // single allocation: rgb + (1-bit alpha plane placed after rgb)
-    std::free(t->rgb);
+    if (!t->is_flash) std::free(t->rgb);
     delete t;
 }
 

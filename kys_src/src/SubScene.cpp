@@ -237,7 +237,7 @@ void SubScene::draw()
                     {
                         if (earth_texture == nullptr)
                         {
-                            TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y, { ambient_color });
+                            TextureManager::getInstance()->renderSmapTile(num, p.x, p.y);
                         }
                         else
                         {
@@ -320,7 +320,11 @@ void SubScene::draw()
                 int num = submap_info_->Earth(ix, iy) / 2;
                 if (num > 0 && (!earth_texture || (earth_texture && h0 > 2 && rate == 1)))    //判断有点复杂，暂时先这样，高清模式下有高度的地面才画小图
                 {
+#ifdef ESP_PLATFORM
+                    TextureManager::getInstance()->renderSmapTile(num, p.x, p.y);
+#else
                     TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y, { ambient_color });
+#endif
                 }
                 //鼠标位置
                 if (ix == cursor_x_ && iy == cursor_y_)
@@ -357,7 +361,7 @@ void SubScene::draw()
                         building_colors = wallLanternColors(num, ix, iy, { p.x, p.y - h }, lamp, x_direction);
                     }
 #ifdef ESP_PLATFORM
-                    TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - h, { ambient_color });
+                    TextureManager::getInstance()->renderSmapTile(num, p.x, p.y - h);
 #else
                     TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - h, { { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, building_colors, building_brightness });
 #endif
@@ -376,7 +380,7 @@ void SubScene::draw()
                     if (num > 0)
                     {
 #ifdef ESP_PLATFORM
-                        TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - h, { ambient_color });
+                        TextureManager::getInstance()->renderSmapTile(num, p.x, p.y - h);
 #else
                         TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - h, { { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brighness_v });
 #endif
@@ -387,7 +391,7 @@ void SubScene::draw()
                 if (num > 0)
                 {
 #ifdef ESP_PLATFORM
-                    TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - submap_info_->DecorationHeight(ix, iy) * rate, { ambient_color });
+                    TextureManager::getInstance()->renderSmapTile(num, p.x, p.y - submap_info_->DecorationHeight(ix, iy) * rate);
 #else
                     TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - submap_info_->DecorationHeight(ix, iy) * rate, { { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brighness_v });
 #endif
