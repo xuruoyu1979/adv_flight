@@ -99,10 +99,23 @@ void Application::config()
     Scene::setKeyWalkDealy(game->getInt("game", "walk_speed", 20));
     RunNode::setUseVirtualStick(game->getInt("game", "use_virtual_stick", 0));
 #ifdef ESP_PLATFORM
-    // adv_kys: world is drawn 1:1 on the 240x135 panel at 0.75 scale (the
-    // original 320px framing shrunk to 240): tile step 18*0.75=13.5 px, so
-    // TILE_W = 18*4 = 72 logical units (logical 1280x720 -> 240x135).
-    Scene::setTileScale(4);
+    // adv_kys: world scale on the 240x135 panel.  User feedback: characters
+    // too small at 4.0 (13.5 px/tile).  Pick TILE_W = 96 logical / TILE_H = 48
+    // (scale 16/3): the tile step is exactly 18 x 9 screen px (96*0.1875=18,
+    // 48*0.1875=9) and the 0.75-scaled tiles (27x14 px) draw at 4/3 =>
+    // 36 x 18.7 px -- integers, so neighbouring tiles line up with no
+    // sub-pixel jitter (TILE_W=108 gave a 20.25 px step vs 40.5 px tiles,
+    // which rounded to 20/21 / 41 px and looked "broken").
+    // View: 240/18 = 13.3 columns, 135/9 = 15 rows.
+    Scene::setTileScale(16.0 / 3.0);
+    {
+        extern float g_world_zoom;
+        extern float g_world_tile_w_px;
+        extern float g_world_tile_h_px;
+        g_world_zoom = (float)Scene::TILE_W / 72.0f;   // 96/72 = 4/3
+        g_world_tile_w_px = 2.0f * Scene::TILE_W * 0.1875f;   // 36 px
+        g_world_tile_h_px = 2.0f * Scene::TILE_H * 0.1875f;   // 18 px
+    }
 #else
     Scene::setTileScale(game->getInt("game", "tile_scale", 1));
 #endif

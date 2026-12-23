@@ -25,10 +25,12 @@ public:
     static inline int TILE_W = 18;     //小图块大小X
     static inline int TILE_H = 9;      //小图块大小Y
 
-    static void setTileScale(int scale)
+    static void setTileScale(double scale)
     {
-        TILE_W = TILE_W_0 * scale;
-        TILE_H = TILE_H_0 * scale;
+        // adv_kys: non-integer scales are rounded to nearest logical unit
+        // (sub-pixel on the 240x135 panel).
+        TILE_W = int(TILE_W_0 * scale + 0.5);
+        TILE_H = int(TILE_H_0 * scale + 0.5);
     }
 
     static bool isWallTile(int tile_number);

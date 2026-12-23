@@ -157,13 +157,47 @@ bool SDL_GetRenderVSync(SDL_Renderer* r, int* vsync) { (void)r; if (vsync) *vsyn
 // per-pixel float scale factors.
 bool draw_blit_1to1(SDL_Texture* ktx, float dx, float dy, float dw, float dh)
 {
-    (void)dw; (void)dh;
     KyTexture* kt = KTX(ktx);
     if (!kt || !kt->rgb) return false;
     KyTexture* dst = g_renderer.target ? g_renderer.target : g_main_target;
     if (!dst || !dst->rgb) return false;
     int sw = kt->pw, sh = kt->ph;
     if (sw <= 0 || sh <= 0) return false;
+    // adv_kys: world zoom - dw/dh are the destination size in px. When they
+    // differ from the source size (smap tiles drawn at a non-1:1 world
+    // zoom), nearest-neighbour scale with the same 1-bit alpha semantics.
+    // Integer ratio math (no floats per pixel) keeps it cheap.
+    int rw = (int)std::lround(dw), rh = (int)std::lround(dh);
+    if (rw > 0 && rh > 0 && (rw != sw || rh != sh))
+    {
+        const bool has_a = kt->has_alpha && kt->a;
+        const bool ident = kt->rmod == 255 && kt->gmod == 255 && kt->bmod == 255 && kt->amod == 255;
+        if (ident && (!has_a || kt->blend == SDL_BLENDMODE_BLEND))
+        {
+            int x0 = (int)std::lround(dx), y0 = (int)std::lround(dy);
+            int x1 = x0 + rw, y1 = y0 + rh;
+            int cx0 = x0 < 0 ? 0 : x0, cy0 = y0 < 0 ? 0 : y0;
+            int cx1 = x1 > dst->pw ? dst->pw : x1, cy1 = y1 > dst->ph ? dst->ph : y1;
+            if (cx1 <= cx0 || cy1 <= cy0) return true;
+            const int w = cx1 - cx0, h = cy1 - cy0;
+            for (int yy = 0; yy < h; yy++)
+            {
+                int sy = (cy0 + yy - y0) * sh / rh;
+                const uint8_t* srow = kt->rgb + (size_t)sy * sw;
+                uint8_t* drow = dst->rgb + (size_t)(cy0 + yy) * dst->pw;
+                const size_t arow = (size_t)sy * sw;
+                for (int xx = 0; xx < w; xx++)
+                {
+                    int sx = (cx0 + xx - x0) * sw / rw;
+                    if (has_a && !tex_alpha(kt->a, arow + sx)) continue;
+                    drow[cx0 + xx] = srow[sx];
+                }
+            }
+            return true;
+        }
+        // non-identity falls through to the unscaled path only for exact 1:1
+    }
+    if (rw <= 0 || rh <= 0) { rw = sw; rh = sh; }
     int x0 = (int)std::lround(dx), y0 = (int)std::lround(dy);
     int x1 = x0 + sw, y1 = y0 + sh;
     int cx0 = x0 < 0 ? 0 : x0, cy0 = y0 < 0 ? 0 : y0;

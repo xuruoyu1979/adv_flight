@@ -22,6 +22,15 @@ KyWindow g_window;
 KyRenderer g_renderer;
 KyTexture* g_main_target = nullptr;
 float g_scale = PANEL_W / 1280.0f;
+// adv_kys: world zoom for the 0.75-scaled smap tiles: TILE_W (18*scale)
+// divided by the 72 logical units the 0.75 asset scale was made for.
+float g_world_zoom = 1.0f;
+// adv_kys: exact on-screen size of one tile (geometry: 2*TILE_W*0.1875 x
+// 2*TILE_H*0.1875).  Perfection: tile step = half this; drawn tiles use this
+// directly so rounding in the 0.75-scaled asset height (14 vs 13.5) cannot
+// drift the layout.
+float g_world_tile_w_px = 27.0f;
+float g_world_tile_h_px = 13.5f;
 char g_error[256] = "";
 static uint64_t g_start_us = 0;
 
