@@ -27,22 +27,29 @@ void Talk::draw()
     extern float g_ui_scale;
     const float gs = g_ui_scale > 0 ? g_ui_scale : 1.0f;
     auto L = [gs](int v) { return (int)std::lround(v / gs); };
+    // adv_kys: 两个对话槽：talk_box_up_ (y_ == 0, 偶数 style / NPC)
+    // 画在屏幕顶部；talk_box_down_ (y_ != 0, 奇数 style / 主角) 画在底部。
+    // 之前两者都硬编码画在底部，导致 NPC 与主角对话重叠。
+    const bool is_top = (y_ == 0);
     const int box_h = 3 * LINE_PHYS + 3;
     const int box_w = PHYS_W - 4;
     const int box_x = 2;
-    const int box_y = PHYS_H - box_h - 2;
+    const int box_y = is_top ? 2 : (PHYS_H - box_h - 2);
     x_ = L(box_x);
-    int x_text = box_x + 2;
-    int y_text = box_y + 1;
-    if (head_id_ >= 0)
-    {
-        // PAL puts the portrait at the bottom-right corner
-        const int head_size = 42;
-        int hx = PHYS_W - head_size - 1;
-        int hy = PHYS_H - head_size - 1;
-        TextureManager::getInstance()->renderTexture("head", head_id_, L(hx), L(hy), {}, L(head_size), L(head_size));
-    }
+    // adv_kys: portrait on the side away from the text slot:
+    //   NPC (top box):  portrait left,  text to its right
+    //   main (bottom):  portrait right, text to its left
+    const int head_size = 42;
+    const int head_hx = is_top ? (box_x + 1) : (PHYS_W - head_size - 1);
+    const int head_hy = is_top ? (box_y + 1) : (PHYS_H - head_size - 1);
+    const bool has_head = head_id_ >= 0;
+    const int x_text = is_top ? (box_x + 2 + (has_head ? head_size + 2 : 0)) : (box_x + 2);
+    const int y_text = box_y + 1;
     Engine::getInstance()->fillColor({ 0, 0, 0, 150 }, L(box_x), L(box_y), L(box_w), L(box_h));
+    if (has_head)
+    {
+        TextureManager::getInstance()->renderTexture("head", head_id_, L(head_hx), L(head_hy), {}, L(head_size), L(head_size));
+    }
     int end_line = current_line_ + height_;
     if (end_line > line_count_) { end_line = line_count_; }
     for (int i = current_line_; i < end_line; i++)
@@ -77,8 +84,13 @@ void Talk::onPressedOK()
 void Talk::onEntrance()
 {
     // FONT10: a CJK glyph is 10 physical px wide = 53.3 logical units, an
-    // ASCII glyph is ~5.3 logical units. Wrap at 232 physical px per line.
-    const int max_phys_w = PHYS_W - 6;
+    // ASCII glyph is ~5.3 logical units.  Wrap width leaves room for the
+    // 42-px portrait on the speaker's side (left for NPC / top box, right
+    // for the main character / bottom box).
+    const bool is_top = (y_ == 0);
+    const int head_reserve = (head_id_ >= 0) ? (42 + 4) : 0;
+    (void)is_top;
+    const int max_phys_w = PHYS_W - 6 - head_reserve;
     line_count_ = 0;
     current_line_ = 0;
     int i = 0;

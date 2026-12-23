@@ -22,15 +22,19 @@ static inline std::string resolveGroup(const std::string& path)
 // node and no malloc at all.
 extern "C" const unsigned char atlas_smap70[];
 extern "C" const unsigned int atlas_smap70_len;
+extern "C" const unsigned char atlas_head[];
+extern "C" const unsigned int atlas_head_len;
 static const uint8_t* atlas_lookup(const uint8_t* atlas, int id, int* pw, int* ph, int* ha)
 {
     if (!atlas || std::memcmp(atlas, "KATL", 4) != 0) return nullptr;
     // 64-entry direct-mapped RAM cache: (id, entry pointer) per slot; the
-    // binary search over the flash table costs a few ICACHE misses per call
-    static struct { int id; const uint8_t* ent; uint8_t pw, ph, ha; } cache[64];
+    // binary search over the flash table costs a few ICACHE misses per call.
+    // The cache also remembers which atlas the entry came from so two
+    // atlases (smap70, head) never collide on the same id.
+    static struct { const uint8_t* atlas; int id; const uint8_t* ent; uint8_t pw, ph, ha; } cache[64];
     {
         auto& c = cache[id & 63];
-        if (c.id == id && c.ent)
+        if (c.id == id && c.ent && c.atlas == atlas)
         {
             *pw = c.pw; *ph = c.ph; *ha = c.ha;
             uint32_t cnt = (uint32_t)atlas[4] | ((uint32_t)atlas[5] << 8) | ((uint32_t)atlas[6] << 16) | ((uint32_t)atlas[7] << 24);
@@ -49,7 +53,7 @@ static const uint8_t* atlas_lookup(const uint8_t* atlas, int id, int* pw, int* p
         if ((int)eid == id)
         {
             *pw = m[2]; *ph = m[3]; *ha = m[4];
-            cache[id & 63].id = id; cache[id & 63].ent = m + 8;
+            cache[id & 63].atlas = atlas; cache[id & 63].id = id; cache[id & 63].ent = m + 8;
             cache[id & 63].pw = m[2]; cache[id & 63].ph = m[3]; cache[id & 63].ha = m[4];
             uint32_t off = (uint32_t)m[8] | ((uint32_t)m[9] << 8) | ((uint32_t)m[10] << 16) | ((uint32_t)m[11] << 24);
             return atlas + 8 + cnt * 12 + off;
@@ -471,26 +475,28 @@ Texture* TextureGroup::pinnedFind(int idx) const
 
 int TextureGroup::pinList(const std::vector<int>& nums)
 {
-    // adv_kys: PAL-style preload. Decode each used tile once, store a bare
-    // Texture* in a sorted table AND give it a wrapper in the slot array
-    // (dx/dy from index.ka) so the render loop needs no hash lookups at all
-    // and never evicts/reloads these tiles.
+    // adv_kys: PAL-style preload. Decode each used tile once and store a bare
+    // Texture* in a sorted table (+ a wrapper in wrappers_) so the render loop
+    // needs no hash lookups at all and never evicts/reloads these tiles.
+    //
+    // NOTE: do NOT allocate the full count_-sized slots_ array here.  smap
+    // has 3986 entries -> 15.9 KB, which ate the remaining heap at scene
+    // entry (largest free block 7.4 KB), so nothing got pinned and the scene
+    // fell back to per-frame LRU reloads (fragmentation -> occasional OOM).
     int n = 0;
     int fails = 0;
-    if ((int)slots_.size() < count_) slots_.resize((size_t)count_, nullptr);
     for (int id : nums)
     {
         if (id < 0 || id >= count_) continue;
         if (pinnedFind(id)) { n++; continue; }
         std::string fn = info_.path + "/" + std::to_string(id) + info_.ext_;
-        // adv_kys: keep a hard floor for the frame loop + UI; the preload
-        // stops once free heap gets low (heap_free is optimistic, largest is
-        // what matters for the loader's buffers).
-        // stop when the heap can no longer take another tile (keep ~12 KB for
-        // the frame loop + UI); an OOM inside the preload is not fatal, just
-        // skip the tile and try the next one.
-        if (kys_heap_free() < 17000u) break;
-        if (kys_heap_largest() < 8000u) break;
+        // adv_kys: keep a hard floor for the frame loop + UI + first-time
+        // event talk (Talk::draw loads the "head" group -> std::map node
+        // insert ~1.3 KB).  With the floor at 17 KB, 26 tiles were pinned and
+        // then the very first map node allocation OOM'd (free=568 largest=480)
+        // -> abort/reboot.  Stop well before that.
+        if (kys_heap_free() < 24000u) break;
+        if (kys_heap_largest() < 10000u) break;
         Texture* t = loadImg2Fast(fn);
         if (!t) { if (++fails >= 6) break; continue; }
         pinned_.emplace_back(id, t);
@@ -502,9 +508,14 @@ int TextureGroup::pinList(const std::vector<int>& nums)
         {
             w->pinned = true;
             w->tex[0] = t; w->count = 1; w->loaded = true;
-            slots_[id] = w;
         }
         n++;
+    }
+    // pinnedFind() uses binary search: keep the table sorted by id.
+    if (n > 0 && pinned_.size() > 1)
+    {
+        std::sort(pinned_.begin(), pinned_.end(),
+            [](const std::pair<int, Texture*>& a, const std::pair<int, Texture*>& b) { return a.first < b.first; });
     }
     return n;
 }
@@ -595,6 +606,27 @@ TextureWarpper* TextureGroup::getWrapper(int idx)
             kt->is_flash = true;
             w->tex[0] = (Texture*)kt; w->count = 1; w->loaded = true;
             w->w = pw; w->h = ph;
+        }
+    }
+    // adv_kys: role portraits ("head" group) are embedded in flash at 0.75
+    // scale (42x44 px, from HDGRP 56x58); the SD copies were converted at
+    // 0.1875 (10x11) and look blurry when Talk draws them at 42 px.
+    if (info_.path.find("head") != std::string::npos)
+    {
+        int pw = 0, ph = 0, ha = 0;
+        const uint8_t* blob = atlas_lookup(atlas_head, idx, &pw, &ph, &ha);
+        if (blob && pw > 0 && ph > 0)
+        {
+            KyTexture* kt = new KyTexture();
+            kt->format = SDL_PIXELFORMAT_RGBA8888; kt->refcount = 1;
+            kt->w = 56; kt->h = 58;   // logical size (matches original HDGRP art)
+            kt->pw = pw; kt->ph = ph;
+            kt->rgb = (uint8_t*)blob;
+            kt->a = ha ? (uint8_t*)(blob + (size_t)pw * ph) : nullptr;
+            kt->has_alpha = ha != 0;
+            kt->is_flash = true;
+            w->tex[0] = (Texture*)kt; w->count = 1; w->loaded = true;
+            w->w = 56; w->h = 58;
         }
     }
 #endif

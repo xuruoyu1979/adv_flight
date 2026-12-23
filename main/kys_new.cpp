@@ -35,6 +35,7 @@ void* operator new(size_t n)
     void* p = std::malloc(n ? n : 1);
     if (!p) {
         printf("[kys] operator new FAIL n=%u free=%u largest=%u\n", (unsigned)n, (unsigned)kys_heap_free(), (unsigned)kys_heap_largest());
+        dump_stack_ret();
         std::abort();
     }
     return p;
