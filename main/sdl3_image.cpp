@@ -127,7 +127,9 @@ SDL_Surface* IMG_Load(const char* file)
     std::fseek(f, 0, SEEK_END);
     long fsz = std::ftell(f);
     std::fseek(f, 0, SEEK_SET);
-    if (fsz < 18 || fsz > 32768) { std::fclose(f); return nullptr; }
+    // adv_kys: 标题背景（title/154.png = 240x150 KYSIMG2，约 72KB）也要能读，
+    // 上限只用来挡坏文件（设备上资源均 < 200KB）。
+    if (fsz < 18 || fsz > 256 * 1024) { std::fclose(f); return nullptr; }
     uint8_t* fbuf = (uint8_t*)std::malloc((size_t)fsz);
     if (!fbuf) { std::fclose(f); return nullptr; }
     size_t got = std::fread(fbuf, 1, (size_t)fsz, f);
