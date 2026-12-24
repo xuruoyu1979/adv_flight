@@ -16,7 +16,11 @@ Audio::Audio()
         LOG("MIX_CreateMixerDevice error: {}\n", SDL_GetError());
     }
     track_music_ = MIX_CreateTrack(mixer_);
+#ifdef ESP_PLATFORM
+    track_wav_.resize(8);   // adv_kys: 8 concurrent SFX voices (heap is tight)
+#else
     track_wav_.resize(32);
+#endif
     for (auto& t : track_wav_)
     {
         t = MIX_CreateTrack(mixer_);
@@ -54,6 +58,13 @@ void Audio::init()
     //SDL_setenv_unsafe("TIMIDITY_CFG", timi_path.c_str(), true);
     for (int i = 0; i < 100; i++)
     {
+#ifdef ESP_PLATFORM
+        // adv_kys: on device the music is pre-rendered to .wav on SD
+        // (music/N.wav) - no MIDI/fluidsynth decoder exists.  Assets are
+        // loaded lazily on first play to keep the heap free for the scene
+        // tiles: the vectors only hold placeholders here.
+        if (i == 0) { music_.resize(100); asound_.resize(100); esound_.resize(100); }
+#else
         music_path = std::format("{}music/{}.mid", GameUtil::PATH(), i);
         if (filefunc::fileExist(music_path))
         {
@@ -70,11 +81,19 @@ void Audio::init()
 
         esound_path = std::format("{}sound/e{:02}.wav", GameUtil::PATH(), i);
         esound_.push_back(loadWav(esound_path));
+#endif
     }
 }
 
 void Audio::playMusic(int num)
 {
+#ifdef ESP_PLATFORM
+    if (num >= 0 && num < (int)music_.size() && music_[num] == 0)
+    {
+        auto path = std::format("{}music/{}.wav", GameUtil::PATH(), num);
+        if (filefunc::fileExist(path)) { music_[num] = loadMusic(path); }
+    }
+#endif
     if (num < 0 || num >= music_.size() || music_[num] == 0)
     {
         return;
@@ -93,6 +112,13 @@ void Audio::playMusic(int num)
 
 void Audio::playASound(int num, int volume)
 {
+#ifdef ESP_PLATFORM
+    if (num >= 0 && num < (int)asound_.size() && asound_[num] == 0)
+    {
+        auto path = std::format("{}sound/atk{:02}.wav", GameUtil::PATH(), num);
+        if (filefunc::fileExist(path)) { asound_[num] = loadWav(path); }
+    }
+#endif
     if (num < 0 || num >= asound_.size() || asound_[num] == 0)
     {
         return;
@@ -108,6 +134,13 @@ void Audio::playASound(int num, int volume)
 
 void Audio::playESound(int num, int volume)
 {
+#ifdef ESP_PLATFORM
+    if (num >= 0 && num < (int)esound_.size() && esound_[num] == 0)
+    {
+        auto path = std::format("{}sound/e{:02}.wav", GameUtil::PATH(), num);
+        if (filefunc::fileExist(path)) { esound_[num] = loadWav(path); }
+    }
+#endif
     if (num < 0 || num >= esound_.size() || esound_[num] == 0)
     {
         return;
