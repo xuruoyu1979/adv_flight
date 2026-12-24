@@ -872,13 +872,14 @@ void TextureManager::renderSmapTile(int num, int x, int y)
             kt.has_alpha = ha != 0; kt.blend = SDL_BLENDMODE_BLEND;
             extern float g_scale;
             extern float g_world_zoom;
+            extern float g_world_dx_scale;
             extern bool draw_blit_1to1(SDL_Texture* ktx, float dx, float dy, float dw, float dh);
-            // dx/dy are in the 0.75-asset logical frame: scale them with the
-            // world zoom so zoomed tiles keep their anchor point.  Positions
-            // stay fractional: multi-tile sprites (table = 4 tiles) must map
-            // through the same float grid or their seams drift.
-            float px = (x - dx * g_world_zoom) * g_scale;
-            float py = (y - dy * g_world_zoom) * g_scale;
+            // dx/dy are in the tile-art logical frame (TILE_W=72 units): they
+            // scale with TILE_W (4/3 at 96), independent of the 1:1 art size.
+            // Positions stay fractional: multi-tile sprites (table = 4 tiles)
+            // map through the same float grid or their seams drift.
+            float px = (x - dx * g_world_dx_scale) * g_scale;
+            float py = (y - dy * g_world_dx_scale) * g_scale;
             draw_blit_1to1((SDL_Texture*)&kt, px, py, (float)pw * g_world_zoom, (float)ph * g_world_zoom);
             return;
         }
@@ -922,8 +923,9 @@ void TextureManager::renderTexture(const std::string& path, int num, int x, int 
             {
                 extern bool draw_blit_1to1(SDL_Texture* ktx, float dx, float dy, float dw, float dh);
                 extern float g_world_zoom;
-                float px = (x - dx * g_world_zoom) * g_scale;
-                float py = (y - dy * g_world_zoom) * g_scale;
+                extern float g_world_dx_scale;
+                float px = (x - dx * g_world_dx_scale) * g_scale;
+                float py = (y - dy * g_world_dx_scale) * g_scale;
                 draw_blit_1to1((SDL_Texture*)&kt, px, py, (float)pw * g_world_zoom, (float)ph * g_world_zoom);
                 return;
             }

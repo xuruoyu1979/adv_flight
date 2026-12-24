@@ -110,7 +110,9 @@ void Application::config()
     Scene::setTileScale(16.0 / 3.0);
     {
         extern float g_world_zoom;
+        extern float g_world_dx_scale;
         g_world_zoom = 1.0f;   // atlas is 1:1 with the original art
+        g_world_dx_scale = (float)Scene::TILE_W / 72.0f;   // 96/72 = 4/3
     }
 #else
     Scene::setTileScale(game->getInt("game", "tile_scale", 1));

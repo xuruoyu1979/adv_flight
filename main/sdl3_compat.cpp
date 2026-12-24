@@ -22,9 +22,12 @@ KyWindow g_window;
 KyRenderer g_renderer;
 KyTexture* g_main_target = nullptr;
 float g_scale = PANEL_W / 1280.0f;
-// adv_kys: world zoom for the 0.75-scaled smap tiles: TILE_W (18*scale)
-// divided by the 72 logical units the 0.75 asset scale was made for.
+// adv_kys: world zoom for the 1:1 smap tiles (1.0 = draw at source size).
 float g_world_zoom = 1.0f;
+// adv_kys: dx/dy (tile art offsets) scale with TILE_W (TILE_W/72 = 4/3 at
+// TILE_W=96) independently of the 1:1 art zoom - they were compensated by
+// the old 0.75-asset x4/3 world zoom and must stay at that ratio.
+float g_world_dx_scale = 4.0f / 3.0f;
 char g_error[256] = "";
 static uint64_t g_start_us = 0;
 

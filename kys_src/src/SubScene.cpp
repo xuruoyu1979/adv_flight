@@ -316,11 +316,14 @@ void SubScene::draw()
             auto p = getWalkingPositionOnRender(ix, iy, view_x_, view_y_);
             p.x += x_;
             p.y += y_;
-            int rate = TILE_W / 18;
+            // adv_kys: float rate - TILE_W=96 / 18 = 5.333 (int division gave
+            // 5, i.e. the building lift was 6% low and the furniture sat
+            // higher relative to the wall than the original 4/9 ratio).
+            float rate = TILE_W / 18.0f;
             int h0 = submap_info_->BuildingHeight(ix, iy);
-            int h = h0 * rate;
+            int h = (int)std::lround(h0 * rate);
             int num = submap_info_->Earth(ix, iy) / 2;
-            if (num > 0 && (!earth_texture || (earth_texture && h0 > 2 && rate == 1)))
+            if (num > 0 && (!earth_texture || (earth_texture && h0 > 2 && TILE_W == 18)))
             {
 #ifdef ESP_PLATFORM
                 TextureManager::getInstance()->renderSmapTile(num, p.x, p.y);
@@ -346,9 +349,9 @@ void SubScene::draw()
             p.y += y_;
             if (!isOutLine(ix, iy))
             {
-                int rate = TILE_W / 18;                           //高清模式要乘以倍率
+                float rate = TILE_W / 18.0f;                      //高清模式要乘以倍率
                 int h0 = submap_info_->BuildingHeight(ix, iy);    //高清模式要乘以倍率
-                int h = h0 * rate;
+                int h = (int)std::lround(h0 * rate);
                 int num = 0;
                 double tile_depth = (ix + iy) * 1024 + ix;
                 // (man inserted at his depth relative to buildings/events —
