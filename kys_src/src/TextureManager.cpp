@@ -874,10 +874,10 @@ void TextureManager::renderSmapTile(int num, int x, int y)
             extern float g_world_zoom;
             extern float g_world_dx_scale;
             extern bool draw_blit_1to1(SDL_Texture* ktx, float dx, float dy, float dw, float dh);
-            // dx/dy are in the tile-art logical frame (TILE_W=72 units): they
-            // scale with TILE_W (4/3 at 96), independent of the 1:1 art size.
-            // Positions stay fractional: multi-tile sprites (table = 4 tiles)
-            // map through the same float grid or their seams drift.
+            // dx/dy are art-pixel offsets (tile xoff/yoff, e.g. wall dy=65 =
+            // its art height): in the 1:1 art space they are subtracted as
+            // plain screen pixels.  g_world_dx_scale = 1/g_scale makes
+            // (x - dx*dx_scale)*g_scale = x*g_scale - dx.
             float px = (x - dx * g_world_dx_scale) * g_scale;
             float py = (y - dy * g_world_dx_scale) * g_scale;
             draw_blit_1to1((SDL_Texture*)&kt, px, py, (float)pw * g_world_zoom, (float)ph * g_world_zoom);

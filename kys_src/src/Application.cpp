@@ -112,7 +112,8 @@ void Application::config()
         extern float g_world_zoom;
         extern float g_world_dx_scale;
         g_world_zoom = 1.0f;   // atlas is 1:1 with the original art
-        g_world_dx_scale = (float)Scene::TILE_W / 72.0f;   // 96/72 = 4/3
+        // dx/dy are art-pixel offsets -> subtract as screen pixels (dx/gs logical)
+        g_world_dx_scale = 1.0f / 0.1875f;
     }
 #else
     Scene::setTileScale(game->getInt("game", "tile_scale", 1));
