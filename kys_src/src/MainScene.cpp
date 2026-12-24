@@ -74,7 +74,13 @@ void MainScene::draw()
 
     //Timer t1;
     //std::map<int, DrawInfo> map;
-    static std::vector<DrawInfo> building_vec(1500);
+    // adv_kys: grow on demand instead of reserving 1500*20 = 30 KB up front.
+    // The first MainScene::draw happens when leaving the first sub-scene; at
+    // that point the heap can be as low as ~10 KB (audio resident), so the
+    // fixed 30 KB allocation aborted with OOM.
+    static std::vector<DrawInfo> building_vec;
+    building_vec.clear();
+    if (building_vec.capacity() < 32) building_vec.reserve(32);
     int building_count = 0;
     //TextureManager::getInstance()->renderTexture("mmap", 0, 0, 0);
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, -1, -1);
@@ -166,7 +172,7 @@ void MainScene::draw()
                     auto dy = tex->dy;
                     int c = ((ix + iy) - (w + TILE_W * 2 - 1) / (TILE_W * 2) - (dy - h + 1) / (TILE_H / 2)) * 1024 + ix;
                     //map[2 * c + 1] = { 2*c+1, t, p };
-                    if (building_count < (int)building_vec.size()) { building_vec[building_count++] = { 2 * c + 1, tex, p }; }
+                    { if (building_count < (int)building_vec.size()) building_vec[building_count] = { 2 * c + 1, tex, p }; else building_vec.push_back({ 2 * c + 1, tex, p }); building_count++; }
                 }
                 if (ix == man_x_ && iy == man_y_)
                 {
@@ -188,7 +194,7 @@ void MainScene::draw()
                     auto man_p = getPositionOnRender(ix, iy, man_x_, man_y_);
                     man_p.x += x_;
                     man_p.y += y_;
-                    if (building_count < (int)building_vec.size()) { building_vec[building_count++] = { c, TextureManager::getInstance()->getTexture("mmap", man_pic_), man_p }; }
+                    { if (building_count < (int)building_vec.size()) building_vec[building_count] = { c, TextureManager::getInstance()->getTexture("mmap", man_pic_), man_p }; else building_vec.push_back({ c, TextureManager::getInstance()->getTexture("mmap", man_pic_), man_p }); building_count++; }
                 }
             }
         }

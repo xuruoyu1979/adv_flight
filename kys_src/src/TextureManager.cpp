@@ -522,15 +522,18 @@ int TextureGroup::pinList(const std::vector<int>& nums)
 
 void TextureGroup::unpinAll()
 {
-    for (auto& kv : pinned_)
+    // adv_kys: leaving a sub-scene must also drop the LRU-loaded wrappers.
+    // With audio the scene heap space is tighter, so scene tiles are mostly
+    // LRU-cached instead of pinned; if those stay cached the main map has no
+    // room to reload its own tiles after the exit (OOM -> reboot).
+    for (auto& kv : wrappers_)
     {
-        if (kv.second) Engine::destroyTexture(kv.second);
+        auto* w = kv.second;
+        if (w) { w->unload(); w->~TextureWarpper(); std::free(w); }
     }
+    wrappers_.clear();
     pinned_.clear();
     pinned_.shrink_to_fit();
-    // clear the slot array without freeing any wrapper (inner wrappers live
-    // in wrappers_ and are freed there; pinned wrappers are dropped by the
-    // pinned_ loop above when that path owns them).
     slots_.clear();
     slots_.shrink_to_fit();
 }

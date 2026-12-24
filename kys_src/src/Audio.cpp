@@ -63,7 +63,7 @@ void Audio::init()
         // (music/N.wav) - no MIDI/fluidsynth decoder exists.  Assets are
         // loaded lazily on first play to keep the heap free for the scene
         // tiles: the vectors only hold placeholders here.
-        if (i == 0) { music_.resize(100); asound_.resize(100); esound_.resize(100); }
+        if (i == 0) { music_.resize(25); asound_.resize(24); esound_.resize(53); }   // LEGEND: 1..24 music, atk00..23, e00..52
 #else
         music_path = std::format("{}music/{}.mid", GameUtil::PATH(), i);
         if (filefunc::fileExist(music_path))

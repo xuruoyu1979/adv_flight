@@ -59,14 +59,13 @@ static void es8311_init(void)
 {
     // Cardputer ADV speaker sequence (M5Unified / sdlpal): 0x01=0xB5 makes
     // ES8311 derive MCLK from BCLK (no MCLK pin routed on the board).
+    // The DAC stays muted (0x32=0x00) until I2S has enabled BCLK/LRCK.
     static const uint8_t seq[][2] = {
-        {0x00, 0x1F}, {0x00, 0x80}, {0x01, 0xB5}, {0x02, 0x18}, {0x0D, 0x01},
-        {0x12, 0x00}, {0x13, 0x10}, {0x32, 0xBF}, {0x37, 0x08},
+        {0x00, 0x80}, {0x01, 0xB5}, {0x02, 0x18}, {0x0D, 0x01},
+        {0x12, 0x00}, {0x13, 0x10}, {0x32, 0x00}, {0x37, 0x08},
     };
     int errs = 0;
-    es8311_write(seq[0][0], seq[0][1]);
-    vTaskDelay(pdMS_TO_TICKS(20));
-    for (size_t i = 1; i < sizeof(seq) / sizeof(seq[0]); i++)
+    for (size_t i = 0; i < sizeof(seq) / sizeof(seq[0]); i++)
         if (!es8311_write(seq[i][0], seq[i][1])) errs++;
     printf("[KYS_AUDIO] ES8311 init errors=%d\n", errs);
 }
@@ -84,6 +83,8 @@ static bool i2s_init(void)
     i2s_std_config_t std_cfg = {};
     std_cfg.clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(SAMPLE_RATE);
     std_cfg.slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);
+    std_cfg.slot_cfg.slot_bit_width = I2S_SLOT_BIT_WIDTH_16BIT;
+    std_cfg.slot_cfg.slot_mask = I2S_STD_SLOT_BOTH;
     std_cfg.gpio_cfg.mclk = I2S_GPIO_UNUSED;
     std_cfg.gpio_cfg.bclk = (gpio_num_t)PIN_I2S_BCLK;
     std_cfg.gpio_cfg.ws = (gpio_num_t)PIN_I2S_WS;
@@ -333,6 +334,8 @@ static void audio_start_once(void)
     s_lock = xSemaphoreCreateMutex();
     es8311_init();
     if (!i2s_init()) return;
+    // unmute only after I2S clocks (BCLK/LRCK) are running
+    es8311_write(0x32, 0xBF);
     s_audio_ok = true;
     xTaskCreatePinnedToCore(audio_task, "kys_audio", 3072, nullptr, 2, &s_task, 1);   // core 1: keep core 0 for the game loop
     printf("[KYS_AUDIO] audio started: %d Hz mono I2S1 bclk=%d ws=%d dout=%d\n",
