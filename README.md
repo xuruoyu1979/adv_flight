@@ -12,7 +12,9 @@ ST7789 240x135, TCA8418 keyboard).
   scanline/triangle rasterizer into a 240x135 backbuffer that is pushed to
   the panel. SDL3_ttf is served from a compact pre-built bitmap font
   (`tools/gen_bitmap_font.py`, magic `KYSBMF1`), SDL3_image from stb_image
-  (plus a raw `KYSIMG1` format), SDL3_mixer / SDL audio are no-op stubs.
+  (plus a raw `KYSIMG1` format). SDL3_mixer/SDL audio are backed by the
+  Cardputer ADV ES8311 codec + I2S (22050 Hz mono mixer task; WAVs streamed
+  from SD).
   Keyboard events are generated from the TCA8418 matrix.
 - `main/platform.c`: display, keyboard, SD card over SDSPI with VFS+FATFS
   mounted at `/sdcard` (game data expected under `/sdcard/kys/game/`).
@@ -52,4 +54,7 @@ device; SD mount has a power-cycle retry.
 2. **MainScene layers**: 5 x 480x480 int16 (460 KB each) loaded fully in
    MainScene's constructor — must become SD-backed tile lookups.
 3. Fonts render at 0.1875x logical size (4-6 px) — UI text scale needs a boost.
-4. Audio is stubbed (reuse adv_worldfight's ES8311 driver).
+4. Audio: ES8311 + I2S output implemented in `main/sdl3_audio.cpp`; 
+   music is pre-rendered on the host (`tools/xmi2wav.py`: LEGEND XMI -> MIDI ->
+   WAV via fluidsynth) to SD `music/N.wav`, SFX are the LEGEND WAVs in SD
+   `sound/` (lazy-loaded, streamed from SD to keep the scene heap free).
