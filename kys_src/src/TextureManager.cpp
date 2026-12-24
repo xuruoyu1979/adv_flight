@@ -608,9 +608,9 @@ TextureWarpper* TextureGroup::getWrapper(int idx)
             w->w = pw; w->h = ph;
         }
     }
-    // adv_kys: role portraits ("head" group) are embedded in flash at 0.75
-    // scale (42x44 px, from HDGRP 56x58); the SD copies were converted at
-    // 0.1875 (10x11) and look blurry when Talk draws them at 42 px.
+    // adv_kys: role portraits ("head" group) are embedded in flash at the
+    // original HDGRP pixel size (1:1); the SD copies were converted at 0.1875
+    // (10x11) and looked blurry when Talk draws them at 42 px.
     if (info_.path.find("head") != std::string::npos)
     {
         int pw = 0, ph = 0, ha = 0;
@@ -619,14 +619,14 @@ TextureWarpper* TextureGroup::getWrapper(int idx)
         {
             KyTexture* kt = new KyTexture();
             kt->format = SDL_PIXELFORMAT_RGBA8888; kt->refcount = 1;
-            kt->w = 56; kt->h = 58;   // logical size (matches original HDGRP art)
+            kt->w = pw; kt->h = ph;
             kt->pw = pw; kt->ph = ph;
             kt->rgb = (uint8_t*)blob;
             kt->a = ha ? (uint8_t*)(blob + (size_t)pw * ph) : nullptr;
             kt->has_alpha = ha != 0;
             kt->is_flash = true;
             w->tex[0] = (Texture*)kt; w->count = 1; w->loaded = true;
-            w->w = 56; w->h = 58;
+            w->w = pw; w->h = ph;
         }
     }
 #endif

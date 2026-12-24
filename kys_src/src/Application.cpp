@@ -99,18 +99,18 @@ void Application::config()
     Scene::setKeyWalkDealy(game->getInt("game", "walk_speed", 20));
     RunNode::setUseVirtualStick(game->getInt("game", "use_virtual_stick", 0));
 #ifdef ESP_PLATFORM
-    // adv_kys: world scale on the 240x135 panel.  User feedback: characters
-    // too small at 4.0 (13.5 px/tile).  Pick TILE_W = 96 logical / TILE_H = 48
-    // (scale 16/3): the tile step is exactly 18 x 9 screen px (96*0.1875=18,
-    // 48*0.1875=9) and the 0.75-scaled tiles (27x14 px) draw at 4/3 =>
-    // 36 x 18.7 px -- integers, so neighbouring tiles line up with no
-    // sub-pixel jitter (TILE_W=108 gave a 20.25 px step vs 40.5 px tiles,
-    // which rounded to 20/21 / 41 px and looked "broken").
+    // adv_kys: world scale on the 240x135 panel.  TILE_W = 96 logical /
+    // TILE_H = 48 (scale 16/3) -> tile step exactly 18 x 9 screen px
+    // (96*0.1875=18, 48*0.1875=9).
+    // The smap70/head atlases are now embedded at their ORIGINAL pixel size
+    // (36x18 ground / 31x31 table ...) instead of a pre-shrunk 0.75 copy:
+    // tiles draw 1:1 (36x18 px, no resampling) -> crisp like the DOS original
+    // (PAL embeds the original 320x200 indexed art the same way).
     // View: 240/18 = 13.3 columns, 135/9 = 15 rows.
     Scene::setTileScale(16.0 / 3.0);
     {
         extern float g_world_zoom;
-        g_world_zoom = (float)Scene::TILE_W / 72.0f;   // 96/72 = 4/3
+        g_world_zoom = 1.0f;   // atlas is 1:1 with the original art
     }
 #else
     Scene::setTileScale(game->getInt("game", "tile_scale", 1));
