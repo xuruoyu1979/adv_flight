@@ -110,11 +110,7 @@ void Application::config()
     Scene::setTileScale(16.0 / 3.0);
     {
         extern float g_world_zoom;
-        extern float g_world_tile_w_px;
-        extern float g_world_tile_h_px;
         g_world_zoom = (float)Scene::TILE_W / 72.0f;   // 96/72 = 4/3
-        g_world_tile_w_px = 2.0f * Scene::TILE_W * 0.1875f;   // 36 px
-        g_world_tile_h_px = 2.0f * Scene::TILE_H * 0.1875f;   // 18 px
     }
 #else
     Scene::setTileScale(game->getInt("game", "tile_scale", 1));

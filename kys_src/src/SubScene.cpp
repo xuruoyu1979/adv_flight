@@ -301,6 +301,40 @@ void SubScene::draw()
             { { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brighness_v });
 #endif
     };
+    // adv_kys: z-order.  The ground (Earth) tiles are background: they must
+    // all be drawn before the main character, otherwise the tiles that come
+    // later in the depth-sorted loop (ix+iy bigger = lower on screen) paint
+    // over his legs.  So: pass 1 = all ground tiles, pass 2 = buildings /
+    // events / decoration in depth order with the man inserted at his depth.
+    for (int sum = -view_sum_region_; sum <= view_sum_region_ + 20; sum++)
+    {
+        for (int i = -view_width_region_; i <= view_width_region_; i++)
+        {
+            int ix = cull_x + i + (sum / 2);
+            int iy = cull_y - i + (sum - sum / 2);
+            if (isOutLine(ix, iy)) continue;
+            auto p = getWalkingPositionOnRender(ix, iy, view_x_, view_y_);
+            p.x += x_;
+            p.y += y_;
+            int rate = TILE_W / 18;
+            int h0 = submap_info_->BuildingHeight(ix, iy);
+            int h = h0 * rate;
+            int num = submap_info_->Earth(ix, iy) / 2;
+            if (num > 0 && (!earth_texture || (earth_texture && h0 > 2 && rate == 1)))
+            {
+#ifdef ESP_PLATFORM
+                TextureManager::getInstance()->renderSmapTile(num, p.x, p.y);
+#else
+                TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y, { ambient_color });
+#endif
+            }
+            //鼠标位置
+            if (ix == cursor_x_ && iy == cursor_y_)
+            {
+                TextureManager::getInstance()->renderTexture("mmap", 1, p.x, p.y - h, { { 255, 255, 255, 255 }, 128 });
+            }
+        }
+    }
     for (int sum = -view_sum_region_; sum <= view_sum_region_ + 20; sum++)
     {
         for (int i = -view_width_region_; i <= view_width_region_; i++)
@@ -312,32 +346,19 @@ void SubScene::draw()
             p.y += y_;
             if (!isOutLine(ix, iy))
             {
-                //有高度地面
-                //应该是先画，但是也不太对，暂时用大地面图时不画
                 int rate = TILE_W / 18;                           //高清模式要乘以倍率
                 int h0 = submap_info_->BuildingHeight(ix, iy);    //高清模式要乘以倍率
                 int h = h0 * rate;
-                int num = submap_info_->Earth(ix, iy) / 2;
-                if (num > 0 && (!earth_texture || (earth_texture && h0 > 2 && rate == 1)))    //判断有点复杂，暂时先这样，高清模式下有高度的地面才画小图
-                {
-#ifdef ESP_PLATFORM
-                    TextureManager::getInstance()->renderSmapTile(num, p.x, p.y);
-#else
-                    TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y, { ambient_color });
-#endif
-                }
-                //鼠标位置
-                if (ix == cursor_x_ && iy == cursor_y_)
-                {
-                    TextureManager::getInstance()->renderTexture("mmap", 1, p.x, p.y - h, { { 255, 255, 255, 255 }, 128 });
-                }
+                int num = 0;
                 double tile_depth = (ix + iy) * 1024 + ix;
+                // (man inserted at his depth relative to buildings/events —
+                // ground tiles were all drawn in pass 1 above)
                 if (!man_drawn && tile_depth > man_depth)
                 {
                     draw_man();
                     man_drawn = true;
                 }
-                //建筑和主角
+                //建筑
                 num = submap_info_->Building(ix, iy) / 2;
                 if (num > 0)
                 {
