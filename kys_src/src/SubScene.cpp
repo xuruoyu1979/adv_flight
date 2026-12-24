@@ -632,6 +632,13 @@ void SubScene::onEntrance()
     pinSceneTiles();
 #endif
     calViewRegion();
+#ifdef ESP_PLATFORM
+    // adv_kys: the sub-scene view is anchored on the man's FEET tile (his
+    // sprite is drawn upward from that anchor), so on the 240x135 panel his
+    // body ends up in the top half.  Shift the whole scene down so the man
+    // sprite (52 px tall, top at anchor-39) is centred: +16.75 px -> 89 logical.
+    y_ = 89;
+#endif
     towards_ = MainScene::getInstance()->towards_;
 
     for (int i = 0; i < SUBMAP_EVENT_COUNT; i++)
