@@ -15,7 +15,8 @@ Usage: gen_atlas.py <smap dir> <out.c> <symbol>
 import os, struct, sys
 
 def cube(v):
-    return 0 if v < 26 else (1 if v < 77 else (2 if v < 128 else (3 if v < 179 else (4 if v < 230 else 5))))
+    # must match tools/legend2kys.py CUBE/CUBE_THR (dark-biased 6x6x6 cube)
+    return 0 if v < 12 else (1 if v < 42 else (2 if v < 90 else (3 if v < 150 else (4 if v < 217 else 5))))
 
 def main():
     sm, out, sym = sys.argv[1], sys.argv[2], sys.argv[3]

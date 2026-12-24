@@ -34,8 +34,11 @@ void set_error(const char* msg) { std::snprintf(g_error, sizeof(g_error), "%s", 
 // indices 0..215 = 6x6x6 RGB cube, 216..255 = 40-step greyscale ramp.
 // This keeps the 1 byte/pixel memory of RGB332 but gives far better colour
 // fidelity (the old 3-3-2 cube crushed olive greens into yellow etc).
-static const uint8_t kCubeLvl[6] = { 0, 51, 102, 153, 204, 255 };
-static inline int cube_idx(int v) { return v < 26 ? 0 : (v < 77 ? 1 : (v < 128 ? 2 : (v < 179 ? 3 : (v < 230 ? 4 : 5)))); }
+// dark-biased levels: uniform 6-level (0,51,102,...) crushed the LEGEND dark
+// red-browns (dark table etc) into black patches. Must match the
+// tools/legend2kys.py CUBE / CUBE_THR used to encode the resources.
+static const uint8_t kCubeLvl[6] = { 0, 24, 60, 120, 180, 255 };
+static inline int cube_idx(int v) { return v < 12 ? 0 : (v < 42 ? 1 : (v < 90 ? 2 : (v < 150 ? 3 : (v < 217 ? 4 : 5)))); }
 uint8_t rgb565(int r, int g, int b)
 {
     if (r < 0) r = 0; if (r > 255) r = 255;

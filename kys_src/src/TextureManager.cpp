@@ -874,13 +874,12 @@ void TextureManager::renderSmapTile(int num, int x, int y)
             extern float g_world_zoom;
             extern bool draw_blit_1to1(SDL_Texture* ktx, float dx, float dy, float dw, float dh);
             // dx/dy are in the 0.75-asset logical frame: scale them with the
-            // world zoom so zoomed tiles keep their anchor point.
-            int px = (int)std::lround((x - dx * g_world_zoom) * g_scale);
-            int py = (int)std::lround((y - dy * g_world_zoom) * g_scale);
-            // uniform zoom for every tile (mix of 27x14 ground / 30x30 walls:
-            // a per-shape "geometry" correction squeezed the wall tiles 1 px
-            // vertically and broke the wall-strip alignment).
-            draw_blit_1to1((SDL_Texture*)&kt, (float)px, (float)py, (float)pw * g_world_zoom, (float)ph * g_world_zoom);
+            // world zoom so zoomed tiles keep their anchor point.  Positions
+            // stay fractional: multi-tile sprites (table = 4 tiles) must map
+            // through the same float grid or their seams drift.
+            float px = (x - dx * g_world_zoom) * g_scale;
+            float py = (y - dy * g_world_zoom) * g_scale;
+            draw_blit_1to1((SDL_Texture*)&kt, px, py, (float)pw * g_world_zoom, (float)ph * g_world_zoom);
             return;
         }
     }
@@ -923,9 +922,9 @@ void TextureManager::renderTexture(const std::string& path, int num, int x, int 
             {
                 extern bool draw_blit_1to1(SDL_Texture* ktx, float dx, float dy, float dw, float dh);
                 extern float g_world_zoom;
-                int px = (int)std::lround((x - dx * g_world_zoom) * g_scale);
-                int py = (int)std::lround((y - dy * g_world_zoom) * g_scale);
-                draw_blit_1to1((SDL_Texture*)&kt, (float)px, (float)py, (float)pw * g_world_zoom, (float)ph * g_world_zoom);
+                float px = (x - dx * g_world_zoom) * g_scale;
+                float py = (y - dy * g_world_zoom) * g_scale;
+                draw_blit_1to1((SDL_Texture*)&kt, px, py, (float)pw * g_world_zoom, (float)ph * g_world_zoom);
                 return;
             }
             int rw = w, rh = h;

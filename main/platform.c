@@ -195,7 +195,7 @@ static uint16_t g_pal565[256];
 static bool g_pal565_ready = false;
 static void build_pal565(void)
 {
-    static const uint8_t lvl[6] = { 0, 51, 102, 153, 204, 255 };
+    static const uint8_t lvl[6] = { 0, 24, 60, 120, 180, 255 };   // match sdl3_compat.cpp kCubeLvl
     for (int i = 0; i < 256; i++)
     {
         uint32_t r, g, b;

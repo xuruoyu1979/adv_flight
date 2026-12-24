@@ -44,7 +44,11 @@ MAGIC_IMG = b'KYSIMG2\0'
 S_UI = 240.0 / 1280.0
 S_WORLD = 0.75
 MAX_SIDE_WORLD = 56
-CUBE = (0, 51, 102, 153, 204, 255)
+CUBE = (0, 24, 60, 120, 180, 255)
+# adv_kys: dark-biased cube thresholds (midpoints of CUBE).  Uniform 6x6x6
+# crushed the LEGEND dark red-browns (e.g. TABLE 52,20,0 -> 51,0,0, losing
+# the green and turning into black patches that looked "torn").
+CUBE_THR = (12, 42, 90, 150, 217)
 COL = None   # 768-byte DOS palette (MMAP.COL), set in main()
 
 
@@ -62,7 +66,7 @@ def pal_to_idx(v, col=None):
 
 
 def _cube(v):
-    return 0 if v < 26 else (1 if v < 77 else (2 if v < 128 else (3 if v < 179 else (4 if v < 230 else 5))))
+    return 0 if v < CUBE_THR[0] else (1 if v < CUBE_THR[1] else (2 if v < CUBE_THR[2] else (3 if v < CUBE_THR[3] else (4 if v < CUBE_THR[4] else 5))))
 
 
 def pal565(idx):

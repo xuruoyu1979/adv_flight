@@ -163,34 +163,37 @@ bool draw_blit_1to1(SDL_Texture* ktx, float dx, float dy, float dw, float dh)
     if (!dst || !dst->rgb) return false;
     int sw = kt->pw, sh = kt->ph;
     if (sw <= 0 || sh <= 0) return false;
-    // adv_kys: world zoom - dw/dh are the destination size in px. When they
-    // differ from the source size (smap tiles drawn at a non-1:1 world
-    // zoom), nearest-neighbour scale with the same 1-bit alpha semantics.
-    // Integer ratio math (no floats per pixel) keeps it cheap.
+    // adv_kys: world zoom - dw/dh are the destination size in px (may be
+    // fractional).  Nearest-neighbour mapping uses the *fractional* rect so
+    // multi-tile sprites (e.g. a table split in 4 tiles) tile seamlessly:
+    // rounding each tile's size to an integer shifted the seams by 1 px and
+    // the table looked torn apart.
     int rw = (int)std::lround(dw), rh = (int)std::lround(dh);
-    if (rw > 0 && rh > 0 && (rw != sw || rh != sh))
+    if (dw > 0.0f && dh > 0.0f && (std::fabs(dw - (float)sw) > 0.01f || std::fabs(dh - (float)sh) > 0.01f))
     {
         const bool has_a = kt->has_alpha && kt->a;
         const bool ident = kt->rmod == 255 && kt->gmod == 255 && kt->bmod == 255 && kt->amod == 255;
         if (ident && (!has_a || kt->blend == SDL_BLENDMODE_BLEND))
         {
-            int x0 = (int)std::lround(dx), y0 = (int)std::lround(dy);
-            int x1 = x0 + rw, y1 = y0 + rh;
-            int cx0 = x0 < 0 ? 0 : x0, cy0 = y0 < 0 ? 0 : y0;
-            int cx1 = x1 > dst->pw ? dst->pw : x1, cy1 = y1 > dst->ph ? dst->ph : y1;
-            if (cx1 <= cx0 || cy1 <= cy0) return true;
-            const int w = cx1 - cx0, h = cy1 - cy0;
-            for (int yy = 0; yy < h; yy++)
+            int bx0 = (int)std::floor(dx), by0 = (int)std::floor(dy);
+            int bx1 = (int)std::ceil(dx + dw), by1 = (int)std::ceil(dy + dh);
+            if (bx0 < 0) bx0 = 0; if (by0 < 0) by0 = 0;
+            if (bx1 > dst->pw) bx1 = dst->pw; if (by1 > dst->ph) by1 = dst->ph;
+            if (bx1 <= bx0 || by1 <= by0) return true;
+            const float sxk = (float)sw / dw, syk = (float)sh / dh;
+            for (int y = by0; y < by1; y++)
             {
-                int sy = (cy0 + yy - y0) * sh / rh;
+                int sy = (int)((y - dy) * syk);
+                if (sy < 0) sy = 0; if (sy >= sh) sy = sh - 1;
                 const uint8_t* srow = kt->rgb + (size_t)sy * sw;
-                uint8_t* drow = dst->rgb + (size_t)(cy0 + yy) * dst->pw;
+                uint8_t* drow = dst->rgb + (size_t)y * dst->pw;
                 const size_t arow = (size_t)sy * sw;
-                for (int xx = 0; xx < w; xx++)
+                for (int x = bx0; x < bx1; x++)
                 {
-                    int sx = (cx0 + xx - x0) * sw / rw;
+                    int sx = (int)((x - dx) * sxk);
+                    if (sx < 0) sx = 0; if (sx >= sw) sx = sw - 1;
                     if (has_a && !tex_alpha(kt->a, arow + sx)) continue;
-                    drow[cx0 + xx] = srow[sx];
+                    drow[x] = srow[sx];
                 }
             }
             return true;
