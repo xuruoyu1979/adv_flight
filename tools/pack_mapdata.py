@@ -76,12 +76,13 @@ def main():
             out += struct.pack('<Ih', i, v)
         return bytes(out)
 
-    # texture index: all ids used by the 5 layers
+    # texture index: ALL mmap tiles on disk, not only the ones referenced by
+    # the map layers - the main map also draws the player/ship sprites
+    # (MAN_PIC_0=2501 .., SHIP_PIC_0=3715 ..) and other tiles from this group
     used = set()
-    for raw in (earth, surface, building, bx, by):
-        for v in struct.unpack('<%dh' % (W * W), raw):
-            if v > 0:
-                used.add(v // 2)
+    for f in os.listdir(mmap_dir):
+        if f.endswith('.png') and f[:-4].isdigit():
+            used.add(int(f[:-4]))
     tex_count = 8732
     index = [(0, 0)] * tex_count
     tex_blob = bytearray()

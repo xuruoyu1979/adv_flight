@@ -680,6 +680,9 @@ void SubScene::onExit()
 {
 #ifdef ESP_PLATFORM
     TextureManager::getInstance()->unpinTextures("smap");
+    // adv_kys: also drop the talk portrait group (loaded by Talk during the
+    // scene): it holds ~4 KB the main-map draw needs after the exit.
+    TextureManager::getInstance()->unloadGroup("head");
     LOG("[kys] unpinned smap tiles free={} largest={}\n", kys_heap_free(), kys_heap_largest());
 #endif
     Audio::getInstance()->playMusic(exit_music_);

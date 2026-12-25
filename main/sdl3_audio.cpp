@@ -270,45 +270,47 @@ static void mix_block(int16_t* out, uint32_t n)
         MixAudio* a = t->audio;
         s_f_buf_frames = 0; s_f_buf_start = 0;   // fresh shared read cache per track
         float g = t->gain;
-        double rate_ratio = (double)a->src_rate / (double)SAMPLE_RATE;
+        float rate_ratio = (float)a->src_rate / (float)SAMPLE_RATE;
+        uint32_t dur = a->duration_frames;
+        uint32_t src_frames = a->src_frames;
+        bool loop = t->loop || t->loops < 0;
+        float pos = (float)t->pos;
+        // fade ramps (computed once per block)
+        float fi_val = 1.0f, fi_step = 0.0f;
+        if (t->fade_in_ms > 0) {
+            uint64_t total = (uint64_t)t->fade_in_ms * SAMPLE_RATE / 1000;
+            uint64_t done = s_out_frames - t->fade_start_out;
+            if (done < total) { fi_val = (float)done / (float)total; fi_step = 1.0f / (float)total; }
+        }
+        float so_val = 1.0f, so_step = 0.0f;
+        if (t->stop_fading && t->stop_fade_ms > 0) {
+            uint64_t total = (uint64_t)t->stop_fade_ms * SAMPLE_RATE / 1000;
+            uint64_t done = s_out_frames - t->stop_fade_start_out;
+            if (done >= total) { t->playing = false; t->stop_fading = false; break; }
+            so_val = 1.0f - (float)done / (float)total; so_step = 1.0f / (float)total;
+        }
         for (uint32_t i = 0; i < n; i++) {
-            uint32_t p = (uint32_t)t->pos;
-            if (p >= a->duration_frames) {
-                if (t->loop || t->loops < 0) {
-                    t->pos = 0.0;
-                    t->loops_done++;
-                } else {
-                    t->playing = false;
-                    break;
-                }
+            if ((uint32_t)pos >= dur) {
+                if (loop) { pos = 0.0f; t->loops_done++; }
+                else { t->playing = false; break; }
             }
-            // source position (fractional) with linear interpolation
-            double sp = t->pos * rate_ratio;
+            float sp = pos * rate_ratio;
             uint32_t i0 = (uint32_t)sp;
-            float fr = (float)(sp - (double)i0);
-            if (i0 >= a->src_frames) {
-                if (t->loop || t->loops < 0) { t->pos = 0.0; i0 = 0; fr = 0; sp = 0; }
+            float fr = sp - (float)i0;
+            if (i0 >= src_frames) {
+                if (loop) { pos = 0.0f; i0 = 0; fr = 0.0f; }
                 else { t->playing = false; break; }
             }
             int16_t s0 = stream_sample(t, i0);
-            int16_t s1 = (i0 + 1 < a->src_frames) ? stream_sample(t, i0 + 1) : s0;
+            int16_t s1 = (i0 + 1 < src_frames) ? stream_sample(t, i0 + 1) : s0;
             float smp = (float)s0 + ((float)s1 - (float)s0) * fr;
-
             float gg = g;
-            if (t->fade_in_ms > 0) {
-                uint64_t total = (uint64_t)t->fade_in_ms * SAMPLE_RATE / 1000;
-                uint64_t done = (s_out_frames + i) - t->fade_start_out;
-                if (done < total) gg *= (float)done / (float)total;
-            }
-            if (t->stop_fading && t->stop_fade_ms > 0) {
-                uint64_t total = (uint64_t)t->stop_fade_ms * SAMPLE_RATE / 1000;
-                uint64_t done = (s_out_frames + i) - t->stop_fade_start_out;
-                if (done >= total) { t->playing = false; t->stop_fading = false; break; }
-                gg *= 1.0f - (float)done / (float)total;
-            }
+            if (fi_step > 0.0f) { gg *= fi_val; fi_val += fi_step; if (fi_val >= 1.0f) fi_step = 0.0f; }
+            if (so_step > 0.0f) { gg *= so_val; so_val -= so_step; if (so_val <= 0.0f) { t->playing = false; t->stop_fading = false; break; } }
             acc[i] += (int32_t)(smp * gg);
-            t->pos += 1.0;
+            pos += 1.0f;
         }
+        t->pos = (double)pos;
         if (!t->playing) track_close_stream(t);
     }
     for (uint32_t i = 0; i < n; i++) out[i] = clamp16(acc[i]);
