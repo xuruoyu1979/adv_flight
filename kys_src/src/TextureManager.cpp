@@ -1,4 +1,5 @@
 ﻿#include "TextureManager.h"
+#include "MainMapData.h"
 #include "GameUtil.h"
 #include "RunNode.h"
 #include "UIRenderer.h"
@@ -593,6 +594,37 @@ TextureWarpper* TextureGroup::getWrapper(int idx)
     w->dx = dx;
     w->dy = dy;
 #ifdef ESP_PLATFORM
+    // adv_kys: the 大地图 ("mmap") tile textures live in the flash data
+    // partition (MainMapData pack): the palette buffer is a flash pointer
+    // (is_flash -> never freed), so drawing a map tile costs no RAM and no SD.
+    if (info_.path.size() >= 4 && info_.path.compare(info_.path.size() - 4, 4, "mmap") == 0 &&
+        MainMapData::s_tex_index && idx >= 0 && (uint32_t)idx < MainMapData::s_tex_count)
+    {
+        uint32_t off = 0, sz = 0;
+        std::memcpy(&off, MainMapData::s_tex_index + (size_t)idx * 8, 4);
+        std::memcpy(&sz, MainMapData::s_tex_index + (size_t)idx * 8 + 4, 4);
+        if (off != 0 && sz >= 10)
+        {
+            const uint8_t* b = MainMapData::s_tex_data + off;
+            uint16_t lw = 0, lh = 0, pw = 0, ph = 0;
+            std::memcpy(&lw, b, 2); std::memcpy(&lh, b + 2, 2);
+            std::memcpy(&pw, b + 4, 2); std::memcpy(&ph, b + 6, 2);
+            uint8_t ha = b[8];
+            if (lw > 0 && lh > 0 && pw > 0 && ph > 0)
+            {
+                KyTexture* kt = new KyTexture();
+                kt->format = SDL_PIXELFORMAT_RGBA8888; kt->refcount = 1;
+                kt->w = lw; kt->h = lh; kt->pw = pw; kt->ph = ph;
+                kt->rgb = (uint8_t*)(b + 10);
+                kt->a = ha ? (uint8_t*)(b + 10 + (size_t)pw * ph) : nullptr;
+                kt->has_alpha = ha != 0;
+                kt->is_flash = true;
+                kt->blend = SDL_BLENDMODE_BLEND;
+                w->tex[0] = (Texture*)kt; w->count = 1; w->loaded = true;
+                w->w = pw; w->h = ph;
+            }
+        }
+    }
     if (info_.path.find("smap70") != std::string::npos)
     {
         int pw = 0, ph = 0, ha = 0;
@@ -643,6 +675,17 @@ TextureWarpper* TextureGroup::getWrapper(int idx)
 void TextureGroup::readOffset(int idx, int& dx, int& dy) const
 {
     dx = dy = 0;
+    // adv_kys: the "mmap" group's index.ka (dx/dy offsets) is embedded in the
+    // flash data partition (MainMapData pack) - no SD access.
+#ifdef ESP_PLATFORM
+    if (info_.path.size() >= 4 && info_.path.compare(info_.path.size() - 4, 4, "mmap") == 0 && MainMapData::s_tex_off && idx >= 0 && (uint32_t)idx < MainMapData::s_tex_count)
+    {
+        int16_t o[2];
+        std::memcpy(o, MainMapData::s_tex_off + (size_t)idx * 4, 4);
+        dx = o[0]; dy = o[1];
+        return;
+    }
+#endif
     if (index_kind_ == 0) return;
     if (info_.zip.opened())
     {
@@ -855,6 +898,69 @@ void TextureManager::renderTexture(TextureWarpper* tex, int x, int y, const Rend
 
 // adv_kys: identity-colour "smap" tile draw: on the atlas build this is the
 // common path (no std::string, no RenderInfo/vector temporaries).
+void TextureManager::mmapTileSize(int num, int& w, int& h, int& dy)
+{
+    w = h = dy = 0;
+#ifdef ESP_PLATFORM
+    if (num <= 0 || !MainMapData::s_tex_index || (uint32_t)num >= MainMapData::s_tex_count) return;
+    uint32_t off = 0, sz = 0;
+    std::memcpy(&off, MainMapData::s_tex_index + (size_t)num * 8, 4);
+    std::memcpy(&sz, MainMapData::s_tex_index + (size_t)num * 8 + 4, 4);
+    if (off == 0 || sz < 10) return;
+    const uint8_t* b = MainMapData::s_tex_data + off;
+    uint16_t lw = 0, lh = 0;
+    std::memcpy(&lw, b, 2); std::memcpy(&lh, b + 2, 2);
+    w = lw; h = lh;
+    if (MainMapData::s_tex_off)
+    {
+        int16_t o[2] = {0, 0};
+        std::memcpy(o, MainMapData::s_tex_off + (size_t)num * 4, 4);
+        dy = o[1];
+    }
+#else
+    (void)num;
+#endif
+}
+
+// adv_kys: draw a 大地图 "mmap" tile straight from the flash data partition.
+// A stack KyTexture points into the mmap'd pack (no allocation), like the
+// smap70 atlas fast path.  light=false: ambient colour blit (earth/surface);
+// light=true: the building path (renderTextureLight with colour/brightness).
+void TextureManager::renderMmapTile(int num, int x, int y, bool light)
+{
+#ifdef ESP_PLATFORM
+    (void)light;   // building brightness is 1.0 in daylight -> same as a plain blit
+    if (num <= 0 || !MainMapData::s_tex_index || (uint32_t)num >= MainMapData::s_tex_count) return;
+    uint32_t off = 0, sz = 0;
+    std::memcpy(&off, MainMapData::s_tex_index + (size_t)num * 8, 4);
+    std::memcpy(&sz, MainMapData::s_tex_index + (size_t)num * 8 + 4, 4);
+    if (off == 0 || sz < 10) return;
+    const uint8_t* b = MainMapData::s_tex_data + off;
+    KyTexture kt;
+    kt.format = SDL_PIXELFORMAT_RGBA8888; kt.refcount = 1;
+    kt.w = 0; kt.h = 0; kt.pw = 0; kt.ph = 0;
+    uint16_t lw16 = 0, lh16 = 0;
+    std::memcpy(&lw16, b, 2); std::memcpy(&lh16, b + 2, 2);
+    kt.w = lw16; kt.h = lh16;
+    std::memcpy(&kt.pw, b + 4, 2); std::memcpy(&kt.ph, b + 6, 2);
+    uint8_t ha = b[8];
+    kt.rgb = (uint8_t*)(b + 10);
+    kt.a = ha ? (uint8_t*)(b + 10 + (size_t)kt.pw * kt.ph) : nullptr;
+    kt.has_alpha = ha != 0;
+    kt.blend = SDL_BLENDMODE_BLEND;
+    kt.is_flash = true;
+    int16_t o[2] = {0, 0};
+    if (MainMapData::s_tex_off)
+        std::memcpy(o, MainMapData::s_tex_off + (size_t)num * 4, 4);
+    extern float g_scale;
+    extern bool draw_blit_1to1(SDL_Texture* ktx, float dx, float dy, float dw, float dh);
+    // the stack KyTexture points into flash; the 1:1 blit takes physical pixels
+    draw_blit_1to1((SDL_Texture*)&kt, (float)(x - o[0]) * g_scale, (float)(y - o[1]) * g_scale, (float)kt.pw, (float)kt.ph);
+#else
+    (void)num; (void)x; (void)y; (void)light;
+#endif
+}
+
 void TextureManager::renderSmapTile(int num, int x, int y)
 {
 #ifdef ESP_PLATFORM

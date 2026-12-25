@@ -1,4 +1,9 @@
 ﻿#include "MainScene.h"
+const uint8_t* MainMapData::s_tex_index = nullptr;
+const uint8_t* MainMapData::s_tex_data = nullptr;
+uint32_t MainMapData::s_tex_count = 0;
+const uint8_t* MainMapData::s_tex_off = nullptr;
+
 #include "kys_heap.h"
 #include "Console.h"
 #include "DayNightSystem.h"
@@ -70,6 +75,7 @@ void MainScene::draw()
         int index;
         TextureWarpper* tex;
         Point p;
+        int mmap_id = -1;   // adv_kys: ESP - flash mmap tile id (tex unused)
     };
 
     //Timer t1;
@@ -151,6 +157,15 @@ void MainScene::draw()
                 if (TextureManager::getInstance()->getTextureGroup("mmap-earth")->getTextureCount() == 0)
 #endif
                 {
+#ifdef ESP_PLATFORM
+                    // adv_kys: draw straight from the flash data partition (zero RAM)
+                    {
+                        int id = mapdata_.pic(0, ix, iy);
+                        if (id > 0) TextureManager::getInstance()->renderMmapTile(id, p.x, p.y, false);
+                        id = mapdata_.pic(1, ix, iy);
+                        if (id > 0) TextureManager::getInstance()->renderMmapTile(id, p.x, p.y, false);
+                    }
+#else
                     //调试模式下不画出地面，图的数量太多占用CPU很大--取消
                     if (auto* et = mmapTex(0, ix, iy))
                     {
@@ -160,7 +175,26 @@ void MainScene::draw()
                     {
                         TextureManager::getInstance()->renderTexture(st, p.x, p.y, { ambient_color });
                     }
+#endif
                 }
+#ifdef ESP_PLATFORM
+                {
+                    int bid = mapdata_.pic(2, ix, iy);
+                    if (bid > 0)
+                    {
+                        int w = 0, h = 0, dy = 0;
+                        TextureManager::getInstance()->mmapTileSize(bid, w, h, dy);
+                        if (w > 0)
+                        {
+                            int c = ((ix + iy) - (w + TILE_W * 2 - 1) / (TILE_W * 2) - (dy - h + 1) / (TILE_H / 2)) * 1024 + ix;
+                            DrawInfo di = { 2 * c + 1, nullptr, p };
+                            di.mmap_id = bid;
+                            if (building_count < (int)building_vec.size()) building_vec[building_count] = di; else building_vec.push_back(di);
+                            building_count++;
+                        }
+                    }
+                }
+#else
                 if (auto* btex = mmapTex(2, ix, iy))
                 {
                     //根据图片的宽度计算图的中点, 为避免出现小数, 实际是中点坐标的2倍
@@ -174,6 +208,7 @@ void MainScene::draw()
                     //map[2 * c + 1] = { 2*c+1, t, p };
                     { if (building_count < (int)building_vec.size()) building_vec[building_count] = { 2 * c + 1, tex, p }; else building_vec.push_back({ 2 * c + 1, tex, p }); building_count++; }
                 }
+#endif
                 if (ix == man_x_ && iy == man_y_)
                 {
                     if (isWater(man_x_, man_y_))
@@ -194,7 +229,11 @@ void MainScene::draw()
                     auto man_p = getPositionOnRender(ix, iy, man_x_, man_y_);
                     man_p.x += x_;
                     man_p.y += y_;
+#ifdef ESP_PLATFORM
+                    { DrawInfo di = { c, nullptr, man_p }; di.mmap_id = man_pic_; if (building_count < (int)building_vec.size()) building_vec[building_count] = di; else building_vec.push_back(di); building_count++; }
+#else
                     { if (building_count < (int)building_vec.size()) building_vec[building_count] = { c, TextureManager::getInstance()->getTexture("mmap", man_pic_), man_p }; else building_vec.push_back({ c, TextureManager::getInstance()->getTexture("mmap", man_pic_), man_p }); building_count++; }
+#endif
                 }
             }
         }
@@ -212,14 +251,19 @@ void MainScene::draw()
     for (int i = 0; i < building_count; i++)
     {
         auto& d = building_vec[i];
+#ifdef ESP_PLATFORM
+        if (d.mmap_id > 0) { TextureManager::getInstance()->renderMmapTile(d.mmap_id, d.p.x, d.p.y, true); continue; }
+#endif
         std::vector<float> brightness_v(4, 0);
         brightness_v[0] = 1.0f;
         brightness_v[2] = 0;
         TextureManager::getInstance()->renderTexture(d.tex, d.p.x, d.p.y,
             { ambient_color, 255, 1, 1, 0, 0, std::vector<Color>(4, ambient_color), brightness_v });
     }
+#ifndef ESP_PLATFORM
     auto p = getWalkingPositionOnRender(cursor_x_, cursor_y_);
     TextureManager::getInstance()->renderTexture("mmap", 1, p.x, p.y, { { 255, 255, 255, 255 }, 128 });
+#endif
 
     //LOG("%d buildings in %g s.\n", building_count, t1.getElapsedTime());
     //Engine::getInstance()->setColor(Engine::getInstance()->getTexture(), { 227, 207, 87, 255 });

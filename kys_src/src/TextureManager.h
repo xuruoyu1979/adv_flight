@@ -130,6 +130,10 @@ public:
     void renderTexture(const std::string& path, int num, int x, int y, const RenderInfo& info = {}, int w = -1, int h = -1);
     // adv_kys: fast path for a "smap" tile at logical (x, y) with identity colour
     void renderSmapTile(int num, int x, int y);
+    // adv_kys: 大地图 tile from the flash data partition (MainMapData pack) -
+    // zero-RAM stack KyTexture blit (same idea as renderSmapTile).
+    void renderMmapTile(int num, int x, int y, bool light);
+    void mmapTileSize(int num, int& w, int& h, int& dy);
 
     TextureWarpper* getTexture(const std::string& path, int num);
     int getTextureGroupCount(const std::string& path);
