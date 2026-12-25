@@ -58,3 +58,20 @@ device; SD mount has a power-cycle retry.
    music is pre-rendered on the host (`tools/xmi2wav.py`: LEGEND XMI -> MIDI ->
    WAV via fluidsynth) to SD `music/N.wav`, SFX are the LEGEND WAVs in SD
    `sound/` (lazy-loaded, streamed from SD to keep the scene heap free).
+
+## Flash layout / main-map data (kysdata)
+
+`partitions.csv`: app0 (Launcher) at 0x10000; `flippe` (ota_0, adv_kys app) at
+0x170000..0x530000 (0x3c0000); `kysdata` (data 0x40) at 0x530000..0x800000
+(0x2d0000).  The main map's 5 layers + mmap tile textures + dx/dy table are
+packed into a single blob (`tools/pack_mapdata.py <LEGEND> <mmap dir> out.bin`)
+stored in `kysdata` and read through `esp_partition_mmap` (no RAM, no SD).
+
+Flashing needs three images:
+
+```sh
+esptool.py --chip esp32s3 -p /dev/ttyACM0 write_flash \
+    0x8000 build/partition_table/partition-table.bin \
+    0x170000 build/adv_kys.bin \
+    0x530000 kysdata.bin
+```
